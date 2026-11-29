@@ -83,7 +83,7 @@ const faqItems: readonly FaqItem[] = [
   {
     question: "What field types can I place on a document?",
     answer:
-      "Signature, initials, date, name, text, number, checkbox, dropdown, and radio. Each one can be required or optional.",
+      "Signature, initials, date, name, text, number, checkbox, dropdown, and radio.",
   },
   {
     question: "Can I remind a signer if they are taking too long?",
