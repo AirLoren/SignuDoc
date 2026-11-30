@@ -8,6 +8,76 @@ release says when it does.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-11-28
+
+Twelve bug fixes reported by @coygeek across the REST API and webhooks,
+signing providers, Part 11 identity checks, single sign-on, self-hosted
+signer privacy notices, embedded envelopes, reminders, and keyboard
+accessibility. No database migrations are required.
+
+### API and webhooks
+
+- `GET /api/v1/me` now runs through `handleApi` so authenticated calls
+  flush due webhook retries just like `GET /api/v1/envelopes`, while
+  leaving future scheduled retries pending and unauthenticated requests
+  untouched (#216, PR #279).
+- [docs/api.md](docs/api.md) and the served OpenAPI 3.1 `Field` schema
+  now share `alwaysRequiredFieldTypes` (`signature`, `initials`, `date`,
+  `name`) with server validation so the guide and schema accurately
+  state which field types accept `"required": false` (#205, PR #279).
+
+### Signing, Part 11, and authentication
+
+- Revisiting or reloading a completed signing-provider return URL (eID
+  Easy / CSC) now redirects idempotently to the completion confirmation
+  screen without modifying the recorded signature or audit timeline,
+  instead of reporting "Nothing was signed" (#236, PR #279).
+- Part 11 signer verification now distinguishes an invitation sent under
+  a previous signer name from an account still awaiting administrator
+  confirmation, and [docs/part11/procedures.md](docs/part11/procedures.md)
+  documents voiding and re-sending under the confirmed name (#231,
+  PR #279).
+- Single sign-on for a verified identity-provider email matching an
+  unconfirmed local SignuDoc account now stays signed out and shows
+  actionable guidance to confirm the local email address instead of a
+  generic retry error (#244, PR #279).
+
+### Self-hosted privacy, envelopes, and accessibility
+
+- The built-in `/signer-privacy` notice now adapts to the actual
+  deployment host and storage driver (`STORAGE_DRIVER=local` vs Vercel
+  Blob / Vercel hosting), so self-hosted local-storage installs never
+  falsely name Vercel or Vercel Blob (#227, PR #279).
+- Manual reminder cooldown messages on the envelope detail page and in
+  `POST /api/v1/envelopes/{id}/remind` HTTP 429 responses now format
+  availability times in explicit UTC, matching deadlines on the same
+  page across server time zones (#234, PR #279).
+- The **Receives a copy** panel on voided and declined envelopes now
+  clearly states that no copy was sent instead of promising delivery
+  once everyone signs (#238, PR #279).
+- Embedded envelopes now reject automatic reminder schedules on send
+  (HTTP 400) and reminder updates (HTTP 409), clamp legacy rows, and
+  hide **Change reminders** with an accurate notice on the sender page
+  (#246, PR #279).
+- Expired embedded envelope notices and deadline dialogs now explain
+  that previous embedded links stay expired and extending the deadline
+  lets the integrating app request a fresh link (#247, PR #279).
+- The **Add your signature** dialog now renders accessible Radix
+  tabpanels (`role="tabpanel"`, matching `aria-controls` and
+  `aria-labelledby`) for both **Type** and **Draw** tabs (#240,
+  PR #279).
+- Controlled sender dialogs (**Delete draft**, **Send envelope**, **Void
+  envelope**, **Copy to new draft**) now restore keyboard focus to their
+  opening button when dismissed via Escape or Cancel (#241, PR #279).
+
+### Upgrading
+
+No database migrations or configuration changes are required for this
+release.
+
+Thank you to @coygeek for the thorough QA sweep and detailed
+reproductions behind every fix in this release.
+
 ## [0.9.2] - 2026-11-26
 
 Eleven bug fixes reported by @coygeek across authentication, email
@@ -884,6 +954,7 @@ checked against the real services:
 
 SignuDoc is software, not legal advice. See the README's legal disclaimer.
 
+[0.9.3]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.3
 [0.9.2]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.2
 [0.9.1]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.1
 [0.9.0]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.0
