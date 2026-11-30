@@ -363,7 +363,9 @@ export function fillSignature(
   prepared: Uint8Array,
   signature: Buffer,
 ): Uint8Array {
-  return fillSignatureInPlace(prepared.slice(), signature);
+  // new Uint8Array() copies; a Buffer's slice() would be a view of the same
+  // memory.
+  return fillSignatureInPlace(new Uint8Array(prepared), signature);
 }
 
 /**

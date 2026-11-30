@@ -79,6 +79,18 @@ test("fillSignature leaves the prepared file as it was and returns a signed copy
   assert.throws(() => fillSignature(signed, signature), /not empty/);
 });
 
+test("fillSignature leaves a Buffer passed in as it was too", async () => {
+  const { prepared } = await prepare();
+  // A Buffer is a Uint8Array whose slice() is a view, not a copy.
+  const input = Buffer.from(prepared.bytes);
+  const original = Buffer.from(input);
+  const signature = Buffer.from([0x30, 0x03, 0x02, 0x01, 0x07]);
+  const signed = fillSignature(input, signature);
+
+  assert.deepEqual(input, original);
+  assert.deepEqual(findSignatures(signed)[0]?.contents, signature);
+});
+
 test("a document timestamp is made over the file around its slot, and found again", async () => {
   const bytes = await makePdf();
   const token = Buffer.from([0x30, 0x03, 0x02, 0x01, 0x2a]);

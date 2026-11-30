@@ -307,18 +307,24 @@ export async function sealForTheLongTerm(
   // Saved once. The seal is made over those bytes with a timestamp, or,
   // when the time-stamping service fails, over the same bytes without one.
   const prepared = await prepareSealedPdf(pdfDocument, options);
-  let cms: Uint8Array;
+  let sealed: Uint8Array;
 
   try {
-    cms = await buildCadesSignature(prepared.signedRanges, identity, {
-      timestampUrl,
-    });
+    // Filled here too: a token too large for the slot (a long certificate
+    // chain) fails the fill, which checks before it writes anything, so the
+    // same bytes can still be sealed without it.
+    sealed = fillSealSignature(
+      prepared,
+      await buildCadesSignature(prepared.signedRanges, identity, {
+        timestampUrl,
+      }),
+    );
   } catch (error) {
     // A time-stamping service that is down must not stop a signing. The
     // document is still sealed, only without the independent time.
     console.error("[seal] Timestamping failed; sealing without it.", error);
 
-    const sealed = fillSealSignature(
+    sealed = fillSealSignature(
       prepared,
       await buildCadesSignature(prepared.signedRanges, identity),
     );
@@ -326,11 +332,7 @@ export async function sealForTheLongTerm(
     return fromAuthority ? withLongTermValidation(sealed, null, fetch) : sealed;
   }
 
-  return withLongTermValidation(
-    fillSealSignature(prepared, cms),
-    timestampUrl,
-    fetch,
-  );
+  return withLongTermValidation(sealed, timestampUrl, fetch);
 }
 
 /** Whether the seal certificate was issued by someone else. */
