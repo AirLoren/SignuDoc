@@ -182,6 +182,50 @@ test("an edit undone while it is being saved is saved as undone, and Saving... c
       page.getByRole("button", { exact: true, name: "Optional" }),
     ).toHaveAttribute("aria-pressed", "true");
   });
+
+  await test.step("undone while its save is on the way, then Next: the undone version is what's kept", async () => {
+    const prepareUrl = page.url();
+
+    // Next needs a signature field for the signer; then back to the Text one.
+    await place(page, "Signature", signer.name, 0.6);
+    await page.getByRole("button", { name: `${signer.name} · Text` }).click();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let isFirst = true;
+
+    await page.route("**/api/envelopes/*/fields", async (route) => {
+      if (isFirst && route.request().method() === "PUT") {
+        isFirst = false;
+        await held;
+      }
+
+      await route.continue();
+    });
+
+    const saving = page.waitForRequest(
+      (request) =>
+        request.method() === "PUT" && request.url().endsWith("/fields"),
+    );
+
+    await page.getByRole("button", { exact: true, name: "Required" }).click();
+    await saving;
+    await page.getByRole("button", { exact: true, name: "Optional" }).click();
+    // Next while the Required save is still held: the list on screen has to
+    // be saved after it, not skipped because it matches the saved list.
+    await page.getByRole("button", { name: "Next →" }).click();
+    await page.waitForTimeout(300);
+    release();
+    await expect(page).toHaveURL(/\/review$/);
+    await page.unrouteAll({ behavior: "wait" });
+
+    await page.goto(prepareUrl);
+    await page.getByRole("button", { name: `${signer.name} · Text` }).click();
+    await expect(
+      page.getByRole("button", { exact: true, name: "Optional" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
 });
 
 test("approvers are counted apart from signers, and a shared step with one is not called signing", async ({

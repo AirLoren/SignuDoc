@@ -621,7 +621,13 @@ function PrepareLiveShellContent({
 
       const unsaved = currentFieldsRef.current;
 
-      if (serializeFieldRequest(unsaved) === lastSavedSignatureRef.current) {
+      // A save still on its way may hold an edit since undone, back to the
+      // saved list: then the list on screen is sent after it, so it lands
+      // last.
+      if (
+        serializeFieldRequest(unsaved) === lastSavedSignatureRef.current &&
+        pendingSavesRef.current === 0
+      ) {
         return;
       }
 
@@ -856,7 +862,18 @@ function PrepareLiveShellContent({
       const currentSignature = serializeFieldRequest(fields);
       let redirectPath = `/envelopes/${envelopeId}/review`;
 
-      if (currentSignature !== lastSavedSignatureRef.current) {
+      // Also when the fields match the saved list but a save is still on
+      // its way: it may carry an edit the sender has since undone, so the
+      // list on screen is saved after it, before leaving.
+      if (
+        currentSignature !== lastSavedSignatureRef.current ||
+        pendingSavesRef.current > 0
+      ) {
+        if (autosaveTimeoutRef.current) {
+          window.clearTimeout(autosaveTimeoutRef.current);
+          autosaveTimeoutRef.current = null;
+        }
+
         const saveResult = await persistFields(fields);
 
         if (!saveResult.ok) {
@@ -890,7 +907,8 @@ function PrepareLiveShellContent({
 
     if (
       serializeFieldRequest(currentFieldsRef.current) ===
-      lastSavedSignatureRef.current
+        lastSavedSignatureRef.current &&
+      pendingSavesRef.current === 0
     ) {
       return;
     }
