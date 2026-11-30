@@ -26,7 +26,10 @@ import {
   type ValidationFetch,
 } from "./pdf-ltv.ts";
 import {
+  buildCadesSignature,
   createSelfSignedSealIdentity,
+  fillSealSignature,
+  prepareSealedPdf,
   requestDocumentTimestamp,
   saveSealedPdf,
   sealIdentityFromPkcs12,
@@ -301,27 +304,33 @@ export async function sealForTheLongTerm(
     return fromAuthority ? withLongTermValidation(sealed, null, fetch) : sealed;
   }
 
-  let sealed: Uint8Array;
+  // Saved once. The seal is made over those bytes with a timestamp, or,
+  // when the time-stamping service fails, over the same bytes without one.
+  const prepared = await prepareSealedPdf(pdfDocument, options);
+  let cms: Uint8Array;
 
   try {
-    sealed = await saveSealedPdf(
-      await clonePdf(pdfDocument),
-      identity,
-      options,
-    );
+    cms = await buildCadesSignature(prepared.signedRanges, identity, {
+      timestampUrl,
+    });
   } catch (error) {
     // A time-stamping service that is down must not stop a signing. The
     // document is still sealed, only without the independent time.
     console.error("[seal] Timestamping failed; sealing without it.", error);
-    sealed = await saveSealedPdf(pdfDocument, identity, {
-      ...options,
-      timestampUrl: null,
-    });
+
+    const sealed = fillSealSignature(
+      prepared,
+      await buildCadesSignature(prepared.signedRanges, identity),
+    );
 
     return fromAuthority ? withLongTermValidation(sealed, null, fetch) : sealed;
   }
 
-  return withLongTermValidation(sealed, timestampUrl, fetch);
+  return withLongTermValidation(
+    fillSealSignature(prepared, cms),
+    timestampUrl,
+    fetch,
+  );
 }
 
 /** Whether the seal certificate was issued by someone else. */
@@ -401,8 +410,4 @@ export async function finishSignerSignedPdf(
     fetch,
     "signers",
   );
-}
-
-async function clonePdf(pdfDocument: PDFDocument): Promise<PDFDocument> {
-  return PDFDocument.load(await pdfDocument.save({ useObjectStreams: false }));
 }
