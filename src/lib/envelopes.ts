@@ -1959,7 +1959,7 @@ function buildDetailSignerStatusLabel(
   return "No notification sent";
 }
 
-function buildDetailSignerMetaLabel(
+export function buildDetailSignerMetaLabel(
   envelope: EnvelopeRecord,
   signer: PersistedSignerRecord,
   assignedFieldCount: number,
@@ -1970,6 +1970,14 @@ function buildDetailSignerMetaLabel(
     return approver
       ? "Last notified approver before void"
       : "Last notified signer before void";
+  }
+
+  // A decline ends everyone's turn, including others in the same step, so
+  // their card says where they stood, as the certificate does (issue #242).
+  if (envelope.status === "declined" && signer.status === "notified") {
+    return approver
+      ? "Awaiting approval when envelope was declined"
+      : "Awaiting signature when envelope was declined";
   }
 
   if (signer.status === "declined" && signer.declineReason) {
