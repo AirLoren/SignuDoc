@@ -1818,7 +1818,7 @@ function describeProviderSignature(metadata: unknown): string | null {
   }`;
 }
 
-function buildTimelineDescription(event: AuditEventRecord): string {
+export function buildTimelineDescription(event: AuditEventRecord): string {
   const signerName =
     typeof event.metadata?.signerName === "string"
       ? event.metadata.signerName
@@ -1894,7 +1894,11 @@ function buildTimelineDescription(event: AuditEventRecord): string {
     case "verified":
       return `${targetLabel} confirmed their identity`;
     case "verification_failed":
-      return `Wrong identity code entered for ${targetLabel}`;
+      // A Part 11 envelope is opened with the signer's account email and
+      // password, not a code; the CSV keeps the method either way.
+      return event.metadata?.method === "account"
+        ? `Wrong account email or password entered for ${targetLabel}`
+        : `Wrong identity code entered for ${targetLabel}`;
     case "email_sent":
       return typeof event.metadata?.recipient === "string"
         ? `Email accepted for delivery to ${event.metadata.recipient}`
@@ -3305,6 +3309,7 @@ export async function sendDraftEnvelope(
             envelopeTitle: envelope.title,
             expiresAt,
             role: firstSigner.role,
+            part11,
             senderName: input.senderName,
             signerEmail: firstSigner.email,
             signerName: firstSigner.name,
@@ -3410,6 +3415,7 @@ export async function sendDraftEnvelope(
               envelopeTitle: envelope.title,
               expiresAt,
               role: signer.role,
+              part11,
               senderName: input.senderName,
               signerEmail: signer.email,
               signerName: signer.name,
@@ -3855,6 +3861,7 @@ export async function correctSentEnvelopeSigner(
             envelopeTitle: envelope.title,
             expiresAt: envelope.expiresAt,
             role: signer.role === "approver" ? "approver" : "signer",
+            part11: envelope.part11,
             senderName: context.senderName,
             signerEmail: nextEmail,
             signerName: nextName,

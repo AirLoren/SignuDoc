@@ -420,6 +420,7 @@ test("describeSigningCredentialFailure covers locked and wrong-credential messag
     describeSigningCredentialFailure({ attemptsLeft: 3, locked: false }),
     /3 tries are left/,
   );
+});
 
 test("a template saved before Part 11 mode can't go out with approvers or a shared step", () => {
   assert.match(

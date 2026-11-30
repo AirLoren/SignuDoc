@@ -201,4 +201,3 @@ test("the audit schema accepts what an empty user agent header gives", () => {
     auditEventRecordSchema.shape.userAgent.safeParse(userAgent).success,
   );
 });
-

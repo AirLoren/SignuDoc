@@ -3142,6 +3142,7 @@ async function submitSigningOnce(
               envelopeTitle: context.envelope.title,
               expiresAt: nextSignerDeadline,
               role: nextSignerDelivery.role,
+              part11: Boolean(context.envelope.part11),
               senderName: normalizeSenderName(context.sender),
               signerEmail: nextSignerDelivery.email,
               signerName: nextSignerDelivery.name,
