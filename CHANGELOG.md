@@ -8,6 +8,51 @@ release says when it does.
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-11-30
+
+Seven fixes from a QA report by @coygeek: a declined envelope's signer
+cards, required checkboxes, the last administrator, the certificate name
+refusal, deletion notices, signer name and address checks, and webhook test
+tries. No database migrations are required.
+
+### Sending and signing
+
+- When one signer in a shared step declines, the other signer's card reads
+  "Awaiting signature when envelope was declined" (or "Awaiting approval…"),
+  as the certificate does, not "Current signer" (#242, PR #290).
+- Add signers, copy recipients and Use a template check names and addresses
+  with the server's own rules (120 characters for a name, 320 for an
+  address, the same email check). Next stays off and the reason shows beside
+  the field, instead of a page alert after the server refuses (#211, PR
+  #290).
+- An unticked required checkbox reads "Tick the box" in Assigned fields, not
+  "Optional" (#214, PR #290).
+- When a qualified certificate is refused because the name differs, the
+  signer is asked to have the sender correct the name on this document,
+  which sends a new signing link (#237, PR #290).
+
+### Deletion notices
+
+- For declined and voided envelopes, the scheduled-deletion email, the
+  retention notice, the sender's banner and the administrator's confirmation
+  name only the certificate, the one file those envelopes have. Completed
+  envelopes are unchanged (#235, PR #290).
+
+### Settings
+
+- Remove as administrator is off for the last administrator whose account is
+  staying, even while one whose account is closing still has the role. The
+  server already refused it (#208, PR #290).
+- "Send test" in Webhooks is recorded as one try, so the delivery log no
+  longer shows "8 tries" after one POST. A resent test is sent again instead
+  of failing (#215, PR #290).
+
+### Upgrading
+
+No database migrations and no new settings.
+
+Thank you to @coygeek for the careful report behind every fix here.
+
 ## [0.9.4] - 2026-11-30
 
 Security hardening, a fix for an undone edit that could still go out with
@@ -1009,6 +1054,7 @@ checked against the real services:
 
 SignuDoc is software, not legal advice. See the README's legal disclaimer.
 
+[0.9.5]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.5
 [0.9.4]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.4
 [0.9.3]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.3
 [0.9.2]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.2
