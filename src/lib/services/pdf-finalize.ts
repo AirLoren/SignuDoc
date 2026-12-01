@@ -837,14 +837,16 @@ async function drawFieldValue(
       // size, but a dropdown choice, or a value accepted earlier, is still
       // drawn whole, never cut off.
       const box = getTextFieldBox(rect);
-      // A date or a name reads best on one line, made smaller if need be.
+      // A date or a name is always drawn on one line, made smaller if need
+      // be, because the signing page shows it on one line and the stamp must
+      // match what the signer saw. Even below the readable size it is not
+      // wrapped: a narrow box gives a small stamp, not a different layout.
       const oneLineSize = Math.min(
         box.preferredSize,
         box.maxWidth / fonts.auditRegular.widthOfTextAtSize(textValue, 1),
       );
       let layout =
-        (field.type === "date" || field.type === "name") &&
-        oneLineSize >= MIN_FIELD_TEXT_SIZE
+        field.type === "date" || field.type === "name"
           ? {
               blockHeight: oneLineSize,
               fits: true,

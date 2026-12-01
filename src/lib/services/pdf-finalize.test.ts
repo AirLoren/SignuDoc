@@ -944,6 +944,35 @@ test("a date in a narrow box stays on one line, with its words whole", async () 
   assert.ok(items[0]!.right <= fieldRight, "the date runs past its box");
 });
 
+test("a date and time too long for a readable size still stays on one line", async () => {
+  // The old 12% default width on A4 cannot hold this at MIN_FIELD_TEXT_SIZE,
+  // so the stamp gets smaller rather than wrapping, as the signing page shows it.
+  const value = "November 22, 2026, 2:05 PM (UTC+05:30)";
+  const items = await extractTextItems(
+    await renderOneField(
+      {
+        height: 0.045,
+        type: "date",
+        value,
+        width: 0.12,
+        x: 0.43,
+        y: 0.71,
+      },
+      undefined,
+      { heightPt: 841.89, pageNumber: 1, widthPt: 595.28 },
+    ),
+  );
+  const fieldLeft = 0.43 * 595.28;
+  const fieldRight = (0.43 + 0.12) * 595.28;
+
+  assert.deepEqual(
+    items.map((item) => item.text),
+    [value],
+  );
+  assert.ok(items[0]!.left >= fieldLeft, "the stamp starts before its box");
+  assert.ok(items[0]!.right <= fieldRight, "the stamp runs past its box");
+});
+
 test("a date is centred in its box, as the signing page shows it", async () => {
   const box = { height: 0.045, width: 0.6, x: 0.2, y: 0.5 };
   const items = await extractTextItems(
