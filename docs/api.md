@@ -162,9 +162,10 @@ Things to know:
   fields are always required (`"required": false` is refused with 400); only
   `text`, `checkbox`, `number`, `dropdown` and `radio` fields may be set to
   `"required": false`. Every signer needs at least one `signature` field
-  before the envelope is sent. A draft (no `send`) is kept without one, so
-  you can add the fields later; sending it then is refused until each signer
-  has one.
+  before the envelope is sent. A draft (no `send`) is kept without one, but
+  sending it is refused until each signer has one. The API cannot change a
+  draft's fields, so add the missing ones in the web app, or delete the draft
+  and create it again.
 - **Sending** needs `"permittedUseConfirmed": true`: your app confirms, as the
   web app's send button asks a person to, that the envelope is an ordinary
   business agreement and not one of the kinds of document that the law does
