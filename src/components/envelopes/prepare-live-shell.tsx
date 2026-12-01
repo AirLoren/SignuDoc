@@ -5,6 +5,7 @@ import {
   CaseSensitiveIcon,
   CircleDotIcon,
   HashIcon,
+  MessageCircleQuestionMarkIcon,
   SignatureIcon,
   SquareCheckIcon,
   SquareChevronDownIcon,
@@ -42,6 +43,7 @@ import {
   shouldDeleteSelectedFieldOnKeydown,
 } from "@/lib/prepare-shortcuts";
 import { toWellFormedText } from "@/lib/whole-characters";
+import { placeNoButton } from "@/lib/yes-no-question";
 import {
   type FieldPlacement,
   type ReplaceFieldsResponse,
@@ -74,6 +76,12 @@ import { PdfPageCanvas } from "./pdf-page-canvas";
 import { getSignerPalette } from "./signer-palette";
 
 type PrepareFieldType = FieldPlacement["type"];
+
+/**
+ * What the sender can place: one of the field types, or a Yes/No question,
+ * which places a ready-made group of two radio buttons.
+ */
+type FieldToolId = PrepareFieldType | "yes-no";
 
 type PrepareLiveShellProps = {
   envelopeId: string;
@@ -112,6 +120,7 @@ type PrepareShellSigner = {
 type FieldTool = {
   defaultHeight: number;
   defaultWidth: number;
+  id: FieldToolId;
   label: string;
   minHeight: number;
   minWidth: number;
@@ -155,6 +164,7 @@ const fieldTools: readonly FieldTool[] = [
   {
     defaultHeight: 0.07,
     defaultWidth: 0.24,
+    id: "signature",
     label: "Signature",
     minHeight: 0.0045,
     minWidth: 0.006,
@@ -164,6 +174,7 @@ const fieldTools: readonly FieldTool[] = [
   {
     defaultHeight: 0.055,
     defaultWidth: 0.14,
+    id: "initials",
     label: "Initials",
     minHeight: 0.0045,
     minWidth: 0.006,
@@ -173,6 +184,7 @@ const fieldTools: readonly FieldTool[] = [
   {
     defaultHeight: 0.045,
     defaultWidth: 0.12,
+    id: "date",
     label: "Date",
     minHeight: 0.0045,
     minWidth: 0.006,
@@ -182,6 +194,7 @@ const fieldTools: readonly FieldTool[] = [
   {
     defaultHeight: 0.045,
     defaultWidth: 0.2,
+    id: "name",
     label: "Name",
     minHeight: 0.0045,
     minWidth: 0.006,
@@ -191,6 +204,7 @@ const fieldTools: readonly FieldTool[] = [
   {
     defaultHeight: 0.055,
     defaultWidth: 0.18,
+    id: "text",
     label: "Text",
     minHeight: 0.0045,
     minWidth: 0.006,
@@ -200,6 +214,7 @@ const fieldTools: readonly FieldTool[] = [
   {
     defaultHeight: 0.023,
     defaultWidth: 0.03,
+    id: "checkbox",
     label: "Checkbox",
     minHeight: 0.0045,
     minWidth: 0.006,
@@ -209,6 +224,7 @@ const fieldTools: readonly FieldTool[] = [
   {
     defaultHeight: 0.045,
     defaultWidth: 0.16,
+    id: "number",
     label: "Number",
     minHeight: 0.0045,
     minWidth: 0.006,
@@ -218,6 +234,7 @@ const fieldTools: readonly FieldTool[] = [
   {
     defaultHeight: 0.045,
     defaultWidth: 0.22,
+    id: "dropdown",
     label: "Dropdown",
     minHeight: 0.0045,
     minWidth: 0.006,
@@ -227,7 +244,18 @@ const fieldTools: readonly FieldTool[] = [
   {
     defaultHeight: 0.023,
     defaultWidth: 0.03,
+    id: "radio",
     label: "Radio button",
+    minHeight: 0.0045,
+    minWidth: 0.006,
+    placeholderLabel: "Radio button",
+    type: "radio",
+  },
+  {
+    defaultHeight: 0.023,
+    defaultWidth: 0.03,
+    id: "yes-no",
+    label: "Yes/No",
     minHeight: 0.0045,
     minWidth: 0.006,
     placeholderLabel: "Radio button",
@@ -307,8 +335,16 @@ function buildLiveFields(
   }));
 }
 
+/**
+ * The tool a placed field is shown as. The buttons of a Yes/No question are
+ * radio buttons, so "Radio button" comes first in the list.
+ */
 function getFieldTool(type: PrepareFieldType) {
   return fieldTools.find((tool) => tool.type === type) ?? fieldTools[0];
+}
+
+function getToolById(id: FieldToolId) {
+  return fieldTools.find((tool) => tool.id === id) ?? fieldTools[0];
 }
 
 function roundNormalized(value: number) {
@@ -317,7 +353,7 @@ function roundNormalized(value: number) {
 
 function clearSelectedFieldFromViewportClick(
   event: ReactPointerEvent<HTMLElement>,
-  armedTool: PrepareFieldType | null,
+  armedTool: FieldToolId | null,
   setSelectedFieldId: Dispatch<SetStateAction<string | null>>,
 ) {
   if (armedTool) {
@@ -481,7 +517,7 @@ function PrepareLiveShellContent({
     signers[0]?.id ?? "",
   );
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
-  const [armedTool, setArmedTool] = useState<PrepareFieldType | null>(null);
+  const [armedTool, setArmedTool] = useState<FieldToolId | null>(null);
   const [fields, setFields] = useState<PrepareField[]>(initialFields);
   const [isMobileToolsOpen, setIsMobileToolsOpen] = useState(false);
   const openMobileToolsRef = useRef<HTMLButtonElement>(null);
@@ -993,11 +1029,11 @@ function PrepareLiveShellContent({
               <div className="grid gap-2">
                 {fieldTools.map((tool) => (
                   <FieldToolButton
-                    isActive={armedTool === tool.type}
-                    key={tool.type}
+                    isActive={armedTool === tool.id}
+                    key={tool.id}
                     onSelect={() =>
                       handleToolSelect(
-                        tool.type,
+                        tool.id,
                         setArmedTool,
                         setSelectedFieldId,
                         setIsMobileToolsOpen,
@@ -1201,7 +1237,7 @@ function PrepareLiveShellContent({
 
                     {armedTool ? (
                       <button
-                        aria-label={`Place ${getFieldTool(armedTool).label} on page ${activePage}`}
+                        aria-label={`Place ${getToolById(armedTool).label} on page ${activePage}`}
                         className="absolute inset-0 z-10 cursor-copy bg-transparent"
                         onClick={(event) =>
                           placeField(
@@ -1218,7 +1254,7 @@ function PrepareLiveShellContent({
                         type="button"
                       >
                         <span className="sr-only">
-                          Place {getFieldTool(armedTool).label} on the document
+                          Place {getToolById(armedTool).label} on the document
                           page
                         </span>
                       </button>
@@ -1285,7 +1321,7 @@ function PrepareLiveShellContent({
                         <p className="mt-1 text-sm text-(--secondary)">
                           Click the page to place{" "}
                           <span className="font-semibold text-(--fg)">
-                            {getFieldTool(armedTool).label}
+                            {getToolById(armedTool).label}
                           </span>{" "}
                           for{" "}
                           <span className="font-semibold text-(--fg)">
@@ -1370,7 +1406,7 @@ function PrepareLiveShellContent({
   );
 }
 
-const fieldToolIcons: Record<PrepareFieldType, LucideIcon> = {
+const fieldToolIcons: Record<FieldToolId, LucideIcon> = {
   checkbox: SquareCheckIcon,
   date: CalendarIcon,
   dropdown: SquareChevronDownIcon,
@@ -1380,12 +1416,13 @@ const fieldToolIcons: Record<PrepareFieldType, LucideIcon> = {
   radio: CircleDotIcon,
   signature: SignatureIcon,
   text: TypeIcon,
+  "yes-no": MessageCircleQuestionMarkIcon,
 };
 
 type MobileFieldToolsSheetProps = {
-  armedTool: PrepareFieldType | null;
+  armedTool: FieldToolId | null;
   onClose: () => void;
-  onSelectTool: (tool: PrepareFieldType) => void;
+  onSelectTool: (tool: FieldToolId) => void;
   returnFocusRef: RefObject<HTMLButtonElement | null>;
 };
 
@@ -1505,9 +1542,9 @@ function MobileFieldToolsSheet({
           <div className="grid gap-2 sm:grid-cols-2">
             {fieldTools.map((tool) => (
               <FieldToolButton
-                isActive={armedTool === tool.type}
-                key={`mobile-${tool.type}`}
-                onSelect={() => onSelectTool(tool.type)}
+                isActive={armedTool === tool.id}
+                key={`mobile-${tool.id}`}
+                onSelect={() => onSelectTool(tool.id)}
                 tool={tool}
               />
             ))}
@@ -1519,7 +1556,7 @@ function MobileFieldToolsSheet({
 }
 
 function FieldToolButton({ isActive, onSelect, tool }: FieldToolButtonProps) {
-  const Icon = fieldToolIcons[tool.type];
+  const Icon = fieldToolIcons[tool.id];
 
   return (
     <button
@@ -1605,10 +1642,10 @@ function EmptyFieldInspector({
   armedTool,
   selectedSigner,
 }: {
-  armedTool: PrepareFieldType | null;
+  armedTool: FieldToolId | null;
   selectedSigner: PrepareShellSigner;
 }) {
-  const activeTool = armedTool ? getFieldTool(armedTool) : null;
+  const activeTool = armedTool ? getToolById(armedTool) : null;
 
   return (
     <div className="well px-4 py-4">
@@ -1630,10 +1667,10 @@ function SelectedSignerPanel({
   armedTool,
   selectedSigner,
 }: {
-  armedTool: PrepareFieldType | null;
+  armedTool: FieldToolId | null;
   selectedSigner: PrepareShellSigner;
 }) {
-  const activeTool = armedTool ? getFieldTool(armedTool) : null;
+  const activeTool = armedTool ? getToolById(armedTool) : null;
 
   return (
     <section className="panel space-y-3 rounded-[1.25rem] p-4">
@@ -1935,8 +1972,8 @@ function FieldEditor({
 }
 
 function handleToolSelect(
-  tool: PrepareFieldType,
-  setArmedTool: Dispatch<SetStateAction<PrepareFieldType | null>>,
+  tool: FieldToolId,
+  setArmedTool: Dispatch<SetStateAction<FieldToolId | null>>,
   setSelectedFieldId: Dispatch<SetStateAction<string | null>>,
   setIsMobileToolsOpen: Dispatch<SetStateAction<boolean>>,
 ) {
@@ -1948,15 +1985,15 @@ function handleToolSelect(
 function placeField(
   event: MouseEvent<HTMLButtonElement>,
   activePage: number,
-  armedTool: PrepareFieldType,
+  armedTool: FieldToolId,
   fieldCounterRef: MutableRefObject<number>,
   selectedSignerId: string,
-  setArmedTool: Dispatch<SetStateAction<PrepareFieldType | null>>,
+  setArmedTool: Dispatch<SetStateAction<FieldToolId | null>>,
   setFields: Dispatch<SetStateAction<PrepareField[]>>,
   setSelectedFieldId: Dispatch<SetStateAction<string | null>>,
 ) {
   const pageRect = event.currentTarget.getBoundingClientRect();
-  const tool = getFieldTool(armedTool);
+  const tool = getToolById(armedTool);
   const nextRect = placeFieldAtViewportPoint({
     clientX: event.clientX - pageRect.left,
     clientY: event.clientY - pageRect.top,
@@ -1989,10 +2026,41 @@ function placeField(
     type: tool.type,
   };
 
+  const placed =
+    tool.id === "yes-no"
+      ? buildYesNoQuestion(nextField, fieldCounterRef)
+      : [nextField];
+
   releaseStaleFocusForCanvas(document.activeElement);
-  setFields((currentFields) => [...currentFields, nextField]);
+  setFields((currentFields) => [...currentFields, ...placed]);
   setSelectedFieldId(nextField.id);
   setArmedTool(null);
+}
+
+/**
+ * A Yes/No question: two radio buttons in one group, "Yes" where the sender
+ * clicked and "No" beside it (or below or above it near the page's edge).
+ * It is required, so the signer must pick exactly one.
+ */
+function buildYesNoQuestion(
+  yes: PrepareField,
+  fieldCounterRef: MutableRefObject<number>,
+): PrepareField[] {
+  fieldCounterRef.current += 1;
+
+  return [
+    { ...yes, label: "Yes", required: true },
+    {
+      ...yes,
+      ...placeNoButton(yes),
+      id:
+        typeof window !== "undefined" && "crypto" in window
+          ? window.crypto.randomUUID()
+          : `field-${fieldCounterRef.current}`,
+      label: "No",
+      required: true,
+    },
+  ];
 }
 
 function reassignField(
@@ -2161,7 +2229,7 @@ function changePage(
   pageCount: number,
   setActivePage: Dispatch<SetStateAction<number>>,
   setSelectedFieldId: Dispatch<SetStateAction<string | null>>,
-  setArmedTool: Dispatch<SetStateAction<PrepareFieldType | null>>,
+  setArmedTool: Dispatch<SetStateAction<FieldToolId | null>>,
 ) {
   setActivePage(clamp(nextPage, 1, pageCount));
   setSelectedFieldId(null);
