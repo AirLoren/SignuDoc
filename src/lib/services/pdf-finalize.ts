@@ -2486,6 +2486,27 @@ export class SourceDocumentChangedError extends PdfFinalizeError {
   }
 }
 
+/**
+ * The envelope's source PDF, parsed. Only the parsed document comes back:
+ * pdf-lib copies what it reads, so the file's own bytes can be let go before
+ * the document is stamped and sealed rather than held to the end.
+ */
+async function loadSourcePdf(
+  storageService: StorageService,
+  key: string,
+  expectedSha256: string,
+): Promise<PDFDocument> {
+  const source = await storageService.getObject(key);
+
+  // The certificate states the source document's hash, so the stamped copy
+  // must be made from exactly that file.
+  if (sha256Hex(source.body) !== expectedSha256) {
+    throw new SourceDocumentChangedError();
+  }
+
+  return PDFDocument.load(source.body);
+}
+
 export async function renderFinalizedEnvelopePdf(
   input: {
     auditEvents: AuditEventRecord[];
@@ -2506,15 +2527,11 @@ export async function renderFinalizedEnvelopePdf(
     storageService?: StorageService;
   } = {},
 ): Promise<Uint8Array> {
-  const sourcePdfObject = await storageService.getObject(input.sourcePdfKey);
-
-  // The certificate states the source document's hash, so the stamped copy
-  // must be made from exactly that file.
-  if (sha256Hex(sourcePdfObject.body) !== input.envelope.sourcePdfHash) {
-    throw new SourceDocumentChangedError();
-  }
-
-  const pdfDocument = await PDFDocument.load(sourcePdfObject.body);
+  const pdfDocument = await loadSourcePdf(
+    storageService,
+    input.sourcePdfKey,
+    input.envelope.sourcePdfHash,
+  );
 
   const stampedFields = input.fields
     .filter(shouldStampField)
