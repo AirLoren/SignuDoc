@@ -47,6 +47,11 @@ export function FittedFieldText({
   text: string;
 }) {
   const ref = useRef<HTMLElement | null>(null);
+  // The font can change while the text stays the same, such as a value
+  // switching to the signature font, so a change of font measures again too.
+  const fontFamily = style?.fontFamily;
+  const fontStyle = style?.fontStyle;
+  const fontWeight = style?.fontWeight;
   const [sizeByWidth, setSizeByWidth] = useState<number | null>(null);
 
   useEffect(() => {
@@ -78,7 +83,7 @@ export function FittedFieldText({
       isActive = false;
       observer.disconnect();
     };
-  }, [text]);
+  }, [text, className, fontFamily, fontStyle, fontWeight]);
 
   const fontSize =
     sizeByWidth === null
