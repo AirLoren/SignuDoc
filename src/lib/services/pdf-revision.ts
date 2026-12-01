@@ -16,6 +16,7 @@ import type { FieldRecord } from "../schemas/field.ts";
 import { normalizedRectToPdfRect } from "../utils/pdf-coords.ts";
 import { shouldStampField, stampFieldValue } from "./pdf-finalize.ts";
 import { embedTextFaces } from "./pdf-fonts.ts";
+import { labelFieldAppearanceStreams } from "./pdf-form-appearances.ts";
 import {
   displayedRectToUserSpaceBox,
   fieldOnDisplayedPage,
@@ -313,6 +314,7 @@ export async function prepareRevisionZero(
   const document = await PDFDocument.load(source, { updateMetadata: false });
 
   try {
+    labelFieldAppearanceStreams(document);
     document.getForm().flatten();
   } catch {
     // Most source PDFs have no form.

@@ -16,6 +16,7 @@ import { isCapturedMessageId } from "./captured-email.ts";
 import { canonicalJson } from "../utils/canonical-json.ts";
 import { normalizedRectToPdfRect } from "../utils/pdf-coords.ts";
 import { embedTextFaces, type TextFace } from "./pdf-fonts.ts";
+import { labelFieldAppearanceStreams } from "./pdf-form-appearances.ts";
 import {
   drawOnDisplayedPage,
   fieldOnDisplayedPage,
@@ -2742,6 +2743,7 @@ export async function renderFinalizedEnvelopePdf(
   }
 
   try {
+    labelFieldAppearanceStreams(pdfDocument);
     pdfDocument.getForm().flatten();
   } catch {
     // Many source PDFs have no AcroForm. Stamping still produces the final locked view.
