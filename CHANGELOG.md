@@ -8,6 +8,78 @@ release says when it does.
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-02
+
+A date field that can stamp the time, a one-click Yes/No question, envelope
+times in the reader's own time zone, lighter PDF sealing, and centred
+one-line signatures and dates in the signed PDF. Contributed by
+@andrewheberle, @gagegreg, @HimanshuMahto, @Anbu-Bluenote and
+@Golden007-prog. This release adds one database migration: see the end of
+this entry.
+
+### Sending and signing
+
+- A Date field can stamp the date (the default, as before), the date and
+  time, or only the time of signing, in the signer's time zone, for example
+  "November 22, 2026, 2:05 PM (UTC+05:30)". Choose it with the new
+  **Stamps** setting on a selected Date field. The v1 API and its OpenAPI
+  document accept `dateFormat`. New Date fields start wider, at 20% of the
+  page width (#184, PR #298 carrying #248 by @HimanshuMahto).
+- The signed PDF matches what the signer saw: typed signatures and initials
+  are centred, and dates and names stay centred on one line instead of
+  breaking mid-word. Text in a small box is made smaller instead of
+  disappearing. Field text on the Place fields and signing pages is measured
+  in its real font and sized to its box (#203, PR #298 carrying #248 by
+  @HimanshuMahto).
+- A new **Yes/No** tool on the Place fields step places two radio buttons in
+  one required group, labelled Yes and No, side by side, in one click.
+  After that they are ordinary radio buttons the sender can move, rename or
+  add to (#258, PR #297). Thank you to @dsosa12 for the idea.
+- The envelope page shows its times in the reader's own time zone and names
+  the zone ("Nov 18, 6:00 PM EST"); hovering shows UTC. Emails, signed PDFs,
+  certificates, exports and the API stay in UTC (PR #296 carrying #257 by
+  @gagegreg).
+
+### Performance
+
+- Sealing a PDF no longer holds several copies of it in memory. For a 19 MB,
+  200-page envelope with four signers, extra peak memory drops from about
+  168 MB to about 87 MB with the default seal, and from about 324 MB to
+  about 125 MB with a long-term (B-LTA) seal. What is written into a sealed
+  PDF is unchanged. `@signpdf/signpdf` is no longer a dependency (PR #285 by
+  @andrewheberle).
+
+### Copy and docs
+
+- The landing page names all nine field types, not five (#228, PR #295
+  carrying #284 by @Anbu-Bluenote).
+- `/electronic-signatures` spells the software "SignuDoc" (#226, PR #295).
+- The API guide says a draft is kept without a signature field, and the
+  field is required when the envelope is sent (#206, PR #295).
+- `docs/development.md` says what to do when `next dev` stalls on a slow or
+  removable drive (refs #282, PR #295 carrying #287 by @Golden007-prog).
+
+### Security
+
+- Dependency updates clear two advisories: cross-spawn 7.1.2
+  (GHSA-ghv9-86vm-4v8m, Windows only) and typescript-eslint 8.74.0
+  (minimatch, GHSA-g3hv-75wg-m249, development only) (PR #293).
+
+### Upgrading
+
+This release adds one non-breaking migration:
+
+- `20261201120000_date_field_format.sql` adds a nullable `date_format`
+  column to `fields`, checked to be `date`, `date_time` or `time` on Date
+  fields. Null means the date, so existing fields stamp exactly as before.
+
+On Vercel the production build applies the migration. On other hosts, run
+`npm run db:migrate` as on every deploy. No new settings.
+
+Thank you to @andrewheberle, @gagegreg, @HimanshuMahto, @Anbu-Bluenote and
+@Golden007-prog for their pull requests, and to @dsosa12, @trevortardif,
+@coygeek and @dronov-dmitry for the reports behind this release.
+
 ## [0.9.5] - 2026-11-30
 
 Seven fixes from a QA report by @coygeek: a declined envelope's signer
@@ -1054,6 +1126,7 @@ checked against the real services:
 
 SignuDoc is software, not legal advice. See the README's legal disclaimer.
 
+[0.9.6]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.6
 [0.9.5]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.5
 [0.9.4]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.4
 [0.9.3]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.3
