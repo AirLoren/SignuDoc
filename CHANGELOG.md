@@ -15,7 +15,8 @@ release says when it does.
   Viewers forgive that on a live form, so it looks right while it is
   prepared and signed, but once the form is flattened PDF readers skip
   those appearances and most values came out blank. They are now labelled
-  as Form XObjects just before flattening.
+  as Form XObjects, and given a bounding box where they had none, just
+  before flattening (PR #300 by @untamed-jr).
 
 ## [0.9.6] - 2026-12-02
 

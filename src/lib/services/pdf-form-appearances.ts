@@ -1,4 +1,10 @@
-import { PDFDict, PDFName, PDFStream, type PDFDocument } from "pdf-lib";
+import {
+  PDFArray,
+  PDFDict,
+  PDFName,
+  PDFStream,
+  type PDFDocument,
+} from "pdf-lib";
 
 /**
  * Labels a form's field appearance streams as Form XObjects where the
@@ -9,6 +15,10 @@ import { PDFDict, PDFName, PDFStream, type PDFDocument } from "pdf-lib";
  * appearance with the `Do` operator, and readers then skip any stream that
  * is not a Form XObject, so those values vanish from the sealed copy. Call
  * this before `getForm().flatten()`. Returns how many streams it labelled.
+ *
+ * A Form XObject also needs a /BBox, and readers skip one without it, so an
+ * appearance stream that has none gets the widget's own size, which is what
+ * viewers assume for it on a live form.
  */
 export function labelFieldAppearanceStreams(document: PDFDocument): number {
   let labelled = 0;
@@ -28,6 +38,9 @@ export function labelFieldAppearanceStreams(document: PDFDocument): number {
         continue;
       }
 
+      const { width, height } = widget.getRectangle();
+      const widgetBox = document.context.obj([0, 0, width, height]);
+
       for (const key of ["N", "D", "R"]) {
         const entry = appearances.lookup(PDFName.of(key));
         // An entry is either one stream or a dictionary of streams by state.
@@ -46,6 +59,10 @@ export function labelFieldAppearanceStreams(document: PDFDocument): number {
             stream.dict.set(PDFName.of("Type"), PDFName.of("XObject"));
             stream.dict.set(PDFName.of("Subtype"), PDFName.of("Form"));
             labelled += 1;
+          }
+
+          if (!(stream.dict.lookup(PDFName.of("BBox")) instanceof PDFArray)) {
+            stream.dict.set(PDFName.of("BBox"), widgetBox);
           }
         }
       }

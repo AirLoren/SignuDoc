@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PDFDict, PDFDocument, PDFName, PDFStream } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFStream } from "pdf-lib";
 
 import { labelFieldAppearanceStreams } from "./pdf-form-appearances.ts";
 
 // A filled form whose appearance stream lacks /Type and /Subtype, as some
 // PDF programs write it.
-async function formWithUnlabelledAppearance(): Promise<Uint8Array> {
+async function formWithUnlabelledAppearance({
+  keepBBox = true,
+}: { keepBBox?: boolean } = {}): Promise<Uint8Array> {
   const document = await PDFDocument.create();
   const page = document.addPage([300, 200]);
   const field = document.getForm().createTextField("customer");
@@ -21,6 +23,9 @@ async function formWithUnlabelledAppearance(): Promise<Uint8Array> {
   const normal = appearances.lookup(PDFName.of("N"), PDFStream);
   normal.dict.delete(PDFName.of("Type"));
   normal.dict.delete(PDFName.of("Subtype"));
+  if (!keepBBox) {
+    normal.dict.delete(PDFName.of("BBox"));
+  }
 
   return document.save();
 }
@@ -71,4 +76,26 @@ test("leaves labelled appearances and PDFs without a form alone", async () => {
   document.getForm().updateFieldAppearances();
 
   assert.equal(labelFieldAppearanceStreams(document), 0);
+});
+
+test("gives an appearance with no bounding box the widget's size", async () => {
+  const document = await PDFDocument.load(
+    await formWithUnlabelledAppearance({ keepBBox: false }),
+  );
+
+  assert.equal(labelFieldAppearanceStreams(document), 1);
+
+  const widget = document
+    .getForm()
+    .getTextField("customer")
+    .acroField.getWidgets()[0];
+  const { width, height } = widget.getRectangle();
+  const bbox = widget.dict
+    .lookup(PDFName.of("AP"), PDFDict)
+    .lookup(PDFName.of("N"), PDFStream)
+    .dict.lookup(PDFName.of("BBox"), PDFArray)
+    .asArray()
+    .map((value) => Number(value.toString()));
+
+  assert.deepEqual(bbox, [0, 0, width, height]);
 });
