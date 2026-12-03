@@ -18,6 +18,8 @@ import {
 import {
   duplicateCopyRecipientEmailMessage,
   duplicateSignerEmailMessage,
+  sharedEmailAddresses,
+  signerIdentityKey,
   type ReplaceSignersResponse,
 } from "@/lib/schemas/signer";
 import { SIGNATURE_MEANING_DETAILS } from "@/lib/signature-meanings";
@@ -241,14 +243,40 @@ function buildCopyRecipientErrors(
   return errorsByLocalId;
 }
 
+/**
+ * A note for a signer whose address another signer also has, such as a
+ * couple with one inbox, or nothing. Each gets their own link there, but
+ * anyone who reads that inbox could open both, so an access code for each,
+ * given by phone, tells them apart.
+ */
+function describeSharedEmail(
+  signer: ShellSigner,
+  sharedEmails: ReadonlySet<string>,
+  part11Mode: boolean,
+): string | undefined {
+  if (!sharedEmails.has(signer.email.trim().toLowerCase())) {
+    return undefined;
+  }
+
+  if (part11Mode) {
+    return "Part 11 mode needs each signer's own email address, for their own account.";
+  }
+
+  return signer.wantsAccessCode
+    ? "Another signer has this address too. Give each of them a different access code."
+    : "Another signer has this address too. To be sure each signs for themselves, ask each for an access code you give them by phone.";
+}
+
 function buildSignerErrors(signers: readonly ShellSigner[]) {
   const errorsBySignerId: Record<string, SignerErrors> = {};
-  const emailCounts = signers.reduce<Record<string, number>>(
+  // Two signers may share an address when their names differ, so the same
+  // person is the same address and the same name.
+  const personCounts = signers.reduce<Record<string, number>>(
     (counts, signer) => {
-      const normalizedEmail = signer.email.trim().toLowerCase();
+      if (signer.email.trim().length > 0) {
+        const person = signerIdentityKey(signer);
 
-      if (normalizedEmail.length > 0) {
-        counts[normalizedEmail] = (counts[normalizedEmail] ?? 0) + 1;
+        counts[person] = (counts[person] ?? 0) + 1;
       }
 
       return counts;
@@ -258,7 +286,6 @@ function buildSignerErrors(signers: readonly ShellSigner[]) {
 
   for (const signer of signers) {
     const signerErrors: SignerErrors = {};
-    const normalizedEmail = signer.email.trim().toLowerCase();
 
     const nameProblem = describeNameProblem(signer.name);
     const emailProblem = describeEmailProblem(signer.email);
@@ -269,7 +296,7 @@ function buildSignerErrors(signers: readonly ShellSigner[]) {
 
     if (emailProblem) {
       signerErrors.email = emailProblem;
-    } else if (emailCounts[normalizedEmail] > 1) {
+    } else if ((personCounts[signerIdentityKey(signer)] ?? 0) > 1) {
       signerErrors.email = duplicateSignerEmailMessage;
     }
 
@@ -372,6 +399,7 @@ function SignerCard({
   canRemove,
   disabled = false,
   emailError,
+  emailNote,
   index,
   nameError,
   onChange,
@@ -407,6 +435,8 @@ function SignerCard({
   canRemove: boolean;
   disabled?: boolean;
   emailError?: string;
+  /** Shown under the email when it has no error: a shared address. */
+  emailNote?: string;
   index: number;
   nameError?: string;
   onChange: (field: SignerField, value: string) => void;
@@ -589,12 +619,16 @@ function SignerCard({
             />
             <span
               aria-live="polite"
-              className={`min-h-4 text-xs font-semibold text-(--danger) ${
-                emailError ? "" : "invisible"
+              className={`min-h-4 text-xs font-semibold ${
+                emailError
+                  ? "text-(--danger)"
+                  : emailNote
+                    ? "text-(--secondary)"
+                    : "invisible"
               }`}
               role={emailError ? "alert" : undefined}
             >
-              {emailError ?? " "}
+              {emailError ?? emailNote ?? " "}
             </span>
           </label>
         </div>
@@ -834,6 +868,7 @@ export function SignersShell({
   const nextSignerNumberRef = useRef(initialModel.signers.length + 1);
 
   const errorsBySignerId = buildSignerErrors(signers);
+  const sharedEmails = sharedEmailAddresses(signers);
   const errorsByCopyRecipientId = buildCopyRecipientErrors(
     copyRecipients,
     signers,
@@ -1144,6 +1179,11 @@ export function SignersShell({
                   canRemove={signers.length > 1}
                   disabled={isSubmitting}
                   emailError={emailError}
+                  emailNote={describeSharedEmail(
+                    signer,
+                    sharedEmails,
+                    part11Mode,
+                  )}
                   index={index}
                   key={signer.localId}
                   nameError={nameError}

@@ -10,7 +10,10 @@ import {
   describeEmailProblem,
   describeNameProblem,
 } from "@/lib/recipient-validation";
-import { duplicateSignerEmailMessage } from "@/lib/schemas/signer";
+import {
+  duplicateSignerEmailMessage,
+  signerIdentityKey,
+} from "@/lib/schemas/signer";
 import type { UseTemplateData } from "@/lib/templates";
 
 type UseTemplateShellProps = {
@@ -32,19 +35,19 @@ type PersonErrors = {
 const genericError = "Something went wrong. Please try again.";
 
 function findErrors(people: readonly Person[]): PersonErrors[] {
-  const emailCounts = new Map<string, number>();
+  // Two people may share an address when their names differ.
+  const personCounts = new Map<string, number>();
 
   for (const person of people) {
-    const email = person.email.trim().toLowerCase();
+    if (person.email.trim()) {
+      const key = signerIdentityKey(person);
 
-    if (email) {
-      emailCounts.set(email, (emailCounts.get(email) ?? 0) + 1);
+      personCounts.set(key, (personCounts.get(key) ?? 0) + 1);
     }
   }
 
   return people.map((person) => {
     const errors: PersonErrors = {};
-    const email = person.email.trim().toLowerCase();
 
     const nameProblem = describeNameProblem(person.name);
     const emailProblem = describeEmailProblem(person.email);
@@ -55,7 +58,7 @@ function findErrors(people: readonly Person[]): PersonErrors[] {
 
     if (emailProblem) {
       errors.email = emailProblem;
-    } else if ((emailCounts.get(email) ?? 0) > 1) {
+    } else if ((personCounts.get(signerIdentityKey(person)) ?? 0) > 1) {
       errors.email = duplicateSignerEmailMessage;
     }
 

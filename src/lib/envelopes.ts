@@ -58,7 +58,10 @@ import {
   duplicateSignerEmailMessage,
   replaceSignersResponseSchema,
   replaceSignersSchema,
+  sharedEmailAddresses,
+  signerIdentityKey,
   signerRecordSchema,
+  signersSharingEmail,
   type CopyRecipientRecord,
   type CorrectSentSignerResponse,
   type ReplaceSignersResponse,
@@ -68,6 +71,7 @@ import {
   describePart11SignerProblem,
   findSignerAccounts,
   PART11_APPROVER_MESSAGE,
+  PART11_SHARED_EMAIL_MESSAGE,
   PART11_SHARED_STEP_MESSAGE,
   parseSignatureMeaning,
   signatureMeaningLabel,
@@ -2654,8 +2658,15 @@ export async function getReviewEnvelopeDataForUser(
   const hasApprovers = signers.some((signer) => signer.role === "approver");
   const approverProblem =
     hasApprovers && part11Mode ? PART11_APPROVER_MESSAGE : null;
+  const sharedEmailProblem =
+    part11Mode && sharedEmailAddresses(signers).size > 0
+      ? PART11_SHARED_EMAIL_MESSAGE
+      : null;
   const disabledReason =
-    signingOrderProblem ?? choiceProblem ?? approverProblem;
+    signingOrderProblem ??
+    choiceProblem ??
+    approverProblem ??
+    sharedEmailProblem;
 
   return {
     canSend: !isEmpty && !disabledReason,
@@ -2882,6 +2893,12 @@ export async function sendDraftEnvelope(
     throw new EnvelopeMutationError(PART11_APPROVER_MESSAGE, 400);
   }
 
+  // Outside Part 11 mode two signers may share an email address. A Part 11
+  // signer signs with their own account, found by that address.
+  if (part11 && sharedEmailAddresses(signers).size > 0) {
+    throw new EnvelopeMutationError(PART11_SHARED_EMAIL_MESSAGE, 400);
+  }
+
   if (hasApprovers && signatureLevel !== "simple") {
     throw new EnvelopeMutationError(
       "Approvers work with SignuDoc signatures only. Send with simple signatures, or make the approvers signers.",
@@ -3023,6 +3040,9 @@ export async function sendDraftEnvelope(
     }),
   );
   const firstSigner = firstSigners[0];
+  // Signers who share an email address with another signer, such as a
+  // couple with one inbox: their invitations say who each one is for.
+  const sharingEmail = signersSharingEmail(signers);
 
   if (!firstSigner) {
     throw new EnvelopeMutationError(
@@ -3313,6 +3333,7 @@ export async function sendDraftEnvelope(
             role: firstSigner.role,
             part11,
             senderName: input.senderName,
+            sharedAddress: sharingEmail.has(firstSigner.id),
             signerEmail: firstSigner.email,
             signerName: firstSigner.name,
             signingUrl: issuedLinks.get(firstSigner.id)!.url,
@@ -3419,6 +3440,7 @@ export async function sendDraftEnvelope(
               role: signer.role,
               part11,
               senderName: input.senderName,
+              sharedAddress: sharingEmail.has(signer.id),
               signerEmail: signer.email,
               signerName: signer.name,
               signingUrl: issuedLinks.get(signer.id)!.url,
@@ -3753,10 +3775,17 @@ export async function correctSentEnvelopeSigner(
       });
     }
 
-    const duplicate = await queryOne<{ id: string; role: string }>(
+    // Others at the new address. Another signer may share it, such as a
+    // couple with one inbox, under a different name; a copy recipient may
+    // not. (Part 11 envelopes were refused above.)
+    const sameAddress = await queryMany<{
+      id: string;
+      name: string;
+      role: string;
+    }>(
       tx,
       `
-        SELECT id, role
+        SELECT id, name, role
         FROM signers
         WHERE envelope_id = $1
           AND lower(email) = $2
@@ -3765,14 +3794,23 @@ export async function correctSentEnvelopeSigner(
       [envelopeId, nextEmail.toLowerCase(), signerId],
     );
 
-    if (duplicate) {
-      throw new EnvelopeMutationError(
-        duplicate.role === "cc"
-          ? duplicateCopyRecipientEmailMessage
-          : duplicateSignerEmailMessage,
-        400,
-      );
+    if (sameAddress.some((other) => other.role === "cc")) {
+      throw new EnvelopeMutationError(duplicateCopyRecipientEmailMessage, 400);
     }
+
+    const nextPerson = signerIdentityKey({ email: nextEmail, name: nextName });
+
+    if (
+      sameAddress.some(
+        (other) =>
+          signerIdentityKey({ email: nextEmail, name: other.name }) ===
+          nextPerson,
+      )
+    ) {
+      throw new EnvelopeMutationError(duplicateSignerEmailMessage, 400);
+    }
+
+    const sharedAddress = sameAddress.length > 0;
 
     let issuedLink: IssuedSigningLink | null = null;
     let tokenHash: string | null = null;
@@ -3865,6 +3903,7 @@ export async function correctSentEnvelopeSigner(
             role: signer.role === "approver" ? "approver" : "signer",
             part11: envelope.part11,
             senderName: context.senderName,
+            sharedAddress,
             signerEmail: nextEmail,
             signerName: nextName,
             signingUrl: issuedLink.url,

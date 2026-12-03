@@ -213,7 +213,7 @@ test("the header is refused when a signer's columns are missing", () => {
   );
 });
 
-test("a missing name, a bad email, a duplicate row and a duplicate address are skipped", () => {
+test("a missing name, a bad email, a duplicate row and the same person twice are skipped", () => {
   const parsed = parseBulkSendCsv(
     [
       "name,email,title",
@@ -241,7 +241,9 @@ test("a missing name, a bad email, a duplicate row and a duplicate address are s
     ],
   );
 
-  const sameRow = validateBulkSendRows(
+  // Two signers of a row may share an address, such as a couple with one
+  // inbox, when their names differ.
+  const sharedAddress = validateBulkSendRows(
     parseBulkSendCsv(
       "Tenant name,Tenant email,Landlord name,Landlord email\nA,a@example.test,B,A@example.test\n",
       twoRoles,
@@ -249,8 +251,20 @@ test("a missing name, a bad email, a duplicate row and a duplicate address are s
     ).rows,
   );
 
-  assert.equal(sameRow[0]?.status, "skipped");
-  assert.equal(sameRow[0]?.reason, duplicateSignerEmailMessage);
+  assert.equal(sharedAddress[0]?.status, "ok");
+
+  // The same name at the same address is one person entered twice, whatever
+  // the case or the spaces.
+  const samePerson = validateBulkSendRows(
+    parseBulkSendCsv(
+      "Tenant name,Tenant email,Landlord name,Landlord email\nAnn Lee,a@example.test,ann  lee,A@example.test\n",
+      twoRoles,
+      "Lease",
+    ).rows,
+  );
+
+  assert.equal(samePerson[0]?.status, "skipped");
+  assert.equal(samePerson[0]?.reason, duplicateSignerEmailMessage);
 });
 
 test("a title that is too long is skipped, and a copy recipient's address cannot also sign", () => {

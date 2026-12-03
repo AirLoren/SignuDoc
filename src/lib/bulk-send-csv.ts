@@ -3,7 +3,10 @@ import {
   envelopeTitleSchema,
   nameSchema,
 } from "./schemas/common.ts";
-import { duplicateSignerEmailMessage } from "./schemas/signer.ts";
+import {
+  duplicateSignerEmailMessage,
+  signerIdentityKey,
+} from "./schemas/signer.ts";
 
 // CSV for sending one template to many people: a header that names the
 // template's signer roles, then one envelope per row. The parser is small
@@ -406,7 +409,8 @@ function firstSignerProblem(
   signers: readonly BulkSendSigner[],
   copyRecipientEmails: ReadonlySet<string>,
 ): string | null {
-  const emails = new Set<string>();
+  // Two signers of a row may share an address when their names differ.
+  const people = new Set<string>();
 
   for (const signer of signers) {
     if (signer.name.length === 0) {
@@ -430,8 +434,9 @@ function firstSignerProblem(
     }
 
     const email = addressed.data.toLowerCase();
+    const person = signerIdentityKey({ email, name: named.data });
 
-    if (emails.has(email)) {
+    if (people.has(person)) {
       return duplicateSignerEmailMessage;
     }
 
@@ -439,7 +444,7 @@ function firstSignerProblem(
       return "This address is already a signer or a copy recipient.";
     }
 
-    emails.add(email);
+    people.add(person);
   }
 
   return null;

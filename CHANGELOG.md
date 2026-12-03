@@ -8,6 +8,34 @@ release says when it does.
 
 ## [Unreleased]
 
+### Sending and signing
+
+- Two signers of one envelope can share an email address, such as a couple
+  with one inbox, when their names differ. Each still gets their own signing
+  link, emailed code and fields, and the certificate names each of them. The
+  subjects of their invitations, reminders and emailed codes start with the
+  name of who each is for ("For Sam Lee: …"), and invitations and reminders
+  say the link is for that person only, so the two are not mixed up in the
+  one inbox. On the Add signers step a note says the address is shared and
+  suggests a different access code for each, given by phone. The same name at
+  the same address is still refused, and so is an address a copy recipient
+  has. The web app, templates, bulk send, correcting a signer after sending,
+  and the v1 API all follow the same rule; the API now matches each signer to
+  its `ref` by place in the list, not by email. Part 11 mode keeps one address
+  per signer, as each signs with their own account.
+
+### Upgrading
+
+This release adds one non-breaking migration:
+
+- `20261203120000_shared_signer_email.sql` replaces the unique index on an
+  envelope's signer addresses (`idx_signers_envelope_email`) with one on the
+  address and the name together (`idx_signers_envelope_email_name`). Existing
+  envelopes already have one address per signer, so it cannot fail.
+
+On Vercel the production build applies the migration. On other hosts, run
+`npm run db:migrate` as on every deploy. No new settings.
+
 ## [0.9.6] - 2026-12-02
 
 A date field that can stamp the time, a one-click Yes/No question, envelope

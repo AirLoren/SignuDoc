@@ -79,7 +79,11 @@ import {
   storeEnvelopeCertificatePdf,
   storeRecipientEnvelopeCertificatePdf,
 } from "./services/pdf-finalize.ts";
-import { buildSigningInvitationEmail } from "./services/signing-invitation-email.ts";
+import {
+  buildSigningInvitationEmail,
+  subjectForSigner,
+} from "./services/signing-invitation-email.ts";
+import { findSignersSharingEmailOrNone } from "./signers-sharing-email.ts";
 import { readEmbedEvidence } from "./embedding.ts";
 import { issueSigningLink } from "./services/signing-links.ts";
 import { signingProviderById } from "./services/signing-providers.ts";
@@ -1555,6 +1559,11 @@ export async function sendSignerEmailCode(
   }
 
   const minutes = Math.round(EMAIL_CODE_TTL_SECONDS / 60);
+  // Two signers who share an address both get codes there: the subject says
+  // whose code it is.
+  const sharedAddress = (
+    await findSignersSharingEmailOrNone(context.envelope.id, database)
+  ).has(context.signer.id!);
   const textBody = [
     `Hi ${context.signer.name},`,
     "",
@@ -1576,7 +1585,11 @@ export async function sendSignerEmailCode(
   try {
     delivery = await emailService.send({
       htmlBody: body.htmlBody,
-      subject: `Your code for "${context.envelope.title}"`,
+      subject: subjectForSigner(
+        `Your code for "${context.envelope.title}"`,
+        context.signer.name,
+        sharedAddress,
+      ),
       template: "signing_code",
       textBody: body.textBody,
       to: context.signer.email,
@@ -3122,6 +3135,12 @@ async function submitSigningOnce(
       // an embedded envelope nobody is emailed: the app starts the next
       // step's turns, and the signer.signed webhook shows who is next.
       const invitations = embedded ? [] : nextSignerDeliveries;
+      // The signature is saved by now, so a failed lookup only leaves the
+      // invitations without the name of who each is for.
+      const sharingEmail =
+        invitations.length > 0
+          ? await findSignersSharingEmailOrNone(context.envelope.id, database)
+          : new Set<string>();
 
       for (const nextSignerDelivery of invitations) {
         try {
@@ -3133,6 +3152,7 @@ async function submitSigningOnce(
               role: nextSignerDelivery.role,
               part11: Boolean(context.envelope.part11),
               senderName: normalizeSenderName(context.sender),
+              sharedAddress: sharingEmail.has(nextSignerDelivery.id),
               signerEmail: nextSignerDelivery.email,
               signerName: nextSignerDelivery.name,
               signingUrl: nextSignerDelivery.url,
