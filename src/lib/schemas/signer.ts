@@ -77,6 +77,42 @@ export function signersSharingEmail(
   );
 }
 
+/**
+ * Two signers who share an address sign one after the other, never in the
+ * same step of the signing order, so each gets their own email in turn and
+ * cannot mistake the other's invitation for theirs. Returns the message
+ * for the first such pair, in list order, or null. `step` is each signer's
+ * step (see signing-steps.ts); copy recipients are not passed in.
+ */
+export function describeSharedEmailSameStep(
+  signers: readonly { email: string; name: string; step: number }[],
+): string | null {
+  const firstAtStep = new Map<string, string>();
+
+  for (const signer of signers) {
+    const key = JSON.stringify([
+      signer.email.trim().toLowerCase(),
+      signer.step,
+    ]);
+    const earlier = firstAtStep.get(key);
+
+    if (earlier !== undefined) {
+      return sharedEmailSameStepMessage(earlier, signer.name);
+    }
+
+    firstAtStep.set(key, signer.name);
+  }
+
+  return null;
+}
+
+export function sharedEmailSameStepMessage(
+  first: string,
+  second: string,
+): string {
+  return `${first.trim()} and ${second.trim()} share an email address, so they sign one after the other. Put them in different steps of the signing order.`;
+}
+
 /** Someone who receives the finished document without signing it. */
 export const copyRecipientSchema = z.object({
   id: idSchema.optional(),

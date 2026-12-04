@@ -18,6 +18,7 @@ import {
 import { openTestDatabase } from "./db/test-database.ts";
 import { ELECTRONIC_RECORDS_DISCLOSURE_VERSION } from "./electronic-records-disclosure.ts";
 import {
+  correctSentEnvelopeSigner,
   EnvelopeMutationError,
   getReviewEnvelopeDataForUser,
   replaceDraftEnvelopeFields,
@@ -26,7 +27,10 @@ import {
 } from "./envelopes.ts";
 import { PART11_SHARED_EMAIL_MESSAGE } from "./part11.ts";
 import { sendAutomaticEnvelopeReminder } from "./reminders.ts";
-import { duplicateSignerEmailMessage } from "./schemas/signer.ts";
+import {
+  duplicateSignerEmailMessage,
+  sharedEmailSameStepMessage,
+} from "./schemas/signer.ts";
 import { issueSigningLink } from "./services/signing-links.ts";
 import {
   createStorageService,
@@ -429,13 +433,68 @@ test("two names at one address are two signers, and one name twice is refused", 
   );
 });
 
-test("sending invites each of a couple under their own name, with their own link", async () => {
+test("a couple cannot sign at the same time: saving and sending refuse one step", async () => {
+  const inbox = sharedInbox();
+  const draft = await createDraft([
+    { email: inbox, name: "Sam Lee" },
+    { email: inbox, name: "Alex Lee" },
+  ]);
+  const sameStepMessage = sharedEmailSameStepMessage("Sam Lee", "Alex Lee");
+
+  // Saving them in one step is refused.
+  await assert.rejects(
+    replaceDraftEnvelopeSigners(
+      draft.userId,
+      draft.envelopeId,
+      {
+        signers: [
+          { email: inbox, name: "Sam Lee", signingStep: 1 },
+          { email: inbox, name: "Alex Lee", signingStep: 1 },
+        ],
+      },
+      database,
+    ),
+    (error: unknown) =>
+      error instanceof EnvelopeMutationError &&
+      error.message === sameStepMessage,
+  );
+
+  // A draft that has them in one step anyway, as one saved before the rule
+  // or written by hand, cannot be sent, and the review step says why.
+  await database.query(
+    `update signers set signing_step = 1 where envelope_id = $1`,
+    [draft.envelopeId],
+  );
+
+  const review = await getReviewEnvelopeDataForUser(
+    draft.userId,
+    draft.envelopeId,
+    database,
+  );
+
+  assert.equal(review?.canSend, false);
+  assert.equal(review?.disabledReason, sameStepMessage);
+  await assert.rejects(
+    sendDraftEnvelope(
+      draft.userId,
+      draft.envelopeId,
+      { senderEmail: "sam@example.test", senderName: "Sam Sender" },
+      { database },
+    ),
+    (error: unknown) =>
+      error instanceof EnvelopeMutationError &&
+      error.message === sameStepMessage,
+  );
+  assert.equal(await envelopeStatusOf(draft.envelopeId), "draft");
+});
+
+test("sending invites only the first of a couple, under their own name", async () => {
   const inbox = sharedInbox();
   const otherEmail = `pat-${randomUUID()}@example.test`;
   const draft = await createDraft([
     { email: inbox, name: "Sam Lee", signingStep: 1 },
-    { email: inbox, name: "Alex Lee", signingStep: 1 },
     { email: otherEmail, name: "Pat Witness", signingStep: 1 },
+    { email: inbox, name: "Alex Lee", signingStep: 2 },
   ]);
 
   await sendDraftEnvelope(
@@ -445,10 +504,8 @@ test("sending invites each of a couple under their own name, with their own link
     { database },
   );
 
-  assertOneEachFor(await emailsTo(inbox, "signing_invitation"), [
-    "Sam Lee",
-    "Alex Lee",
-  ]);
+  // One email in the shared inbox, for Sam; Alex's comes in turn.
+  assertOneEachFor(await emailsTo(inbox, "signing_invitation"), ["Sam Lee"]);
 
   // Someone with an address of their own gets the invitation as before.
   const [ownInvitation, ...more] = await emailsTo(
@@ -461,19 +518,20 @@ test("sending invites each of a couple under their own name, with their own link
   assert.doesNotMatch(ownInvitation.subject, /^For /);
   assert.doesNotMatch(ownInvitation.text, /This link is for/);
 
-  const links = await database.query<{ hash: string | null }>(
+  const waiting = await database.query<{ hash: string | null; name: string }>(
     `
-      select signing_token_hash as hash from signers
+      select name, signing_token_hash as hash from signers
       where envelope_id = $1 and status = 'notified'
+      order by sign_order
     `,
     [draft.envelopeId],
   );
 
-  assert.equal(links.rows.length, 3);
-  assert.equal(
-    new Set(links.rows.map((row) => row.hash).filter(Boolean)).size,
-    3,
+  assert.deepEqual(
+    waiting.rows.map((row) => row.name),
+    ["Sam Lee", "Pat Witness"],
   );
+  assert.ok(waiting.rows.every((row) => row.hash));
 });
 
 test("when one of a couple signs, the other is invited under their own name", async () => {
@@ -518,15 +576,15 @@ test("when one of a couple signs, the other is invited under their own name", as
 test("emailed codes and reminders to a shared inbox say who each is for", async () => {
   const inbox = sharedInbox();
   const envelope = await createSentEnvelope([
-    { email: inbox, name: "Sam Lee", signingStep: 1 },
     {
       email: inbox,
       name: "Alex Lee",
       requireEmailCode: true,
       signingStep: 1,
     },
+    { email: inbox, name: "Sam Lee", signingStep: 2 },
   ]);
-  const alex = envelope.parties[1]!;
+  const alex = envelope.parties[0]!;
 
   assert.ok(alex.token);
   assert.equal(
@@ -543,10 +601,59 @@ test("emailed codes and reminders to a shared inbox say who each is for", async 
     await sendAutomaticEnvelopeReminder(envelope.envelopeId, { database }),
     true,
   );
-  assertOneEachFor(await emailsTo(inbox, "automatic_reminder"), [
-    "Sam Lee",
-    "Alex Lee",
+  // Only Alex is waiting; Sam's turn has not come.
+  assertOneEachFor(await emailsTo(inbox, "automatic_reminder"), ["Alex Lee"]);
+});
+
+test("correcting a signer to the address of another in their step is refused", async () => {
+  const inbox = sharedInbox();
+  const envelope = await createSentEnvelope([
+    { email: inbox, name: "Sam Lee", signingStep: 1 },
+    {
+      email: `alex-${randomUUID()}@example.test`,
+      name: "Alex Lee",
+      signingStep: 1,
+    },
+    {
+      email: `kim-${randomUUID()}@example.test`,
+      name: "Kim Lee",
+      signingStep: 2,
+    },
   ]);
+  const [, alex, kim] = envelope.parties as [Party, Party, Party];
+  const context = {
+    ipAddress: "203.0.113.8",
+    senderEmail: "sam@example.test",
+    senderName: "Sam Sender",
+    userAgent: "test",
+  };
+
+  // Alex signs at the same time as Sam, so cannot move to Sam's inbox.
+  await assert.rejects(
+    correctSentEnvelopeSigner(
+      envelope.userId,
+      envelope.envelopeId,
+      alex.id,
+      { email: inbox },
+      context,
+      { database },
+    ),
+    (error: unknown) =>
+      error instanceof EnvelopeMutationError &&
+      error.message === sharedEmailSameStepMessage("Sam Lee", "Alex Lee"),
+  );
+
+  // Kim signs after Sam, so may share it.
+  const corrected = await correctSentEnvelopeSigner(
+    envelope.userId,
+    envelope.envelopeId,
+    kim.id,
+    { email: inbox },
+    context,
+    { database },
+  );
+
+  assert.equal(corrected.email, inbox);
 });
 
 test("Part 11 mode keeps one address for each signer", async () => {

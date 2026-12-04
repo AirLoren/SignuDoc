@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  describeSharedEmailSameStep,
   duplicateCopyRecipientEmailMessage,
   duplicateSignerEmailMessage,
   replaceSignersSchema,
   sharedEmailAddresses,
+  sharedEmailSameStepMessage,
   signerIdentityKey,
   signerListSchema,
   signersSharingEmail,
@@ -72,4 +74,25 @@ test("shared addresses are found, and the signers who have them", () => {
     ["lee.family@example.com"],
   );
   assert.deepEqual([...signersSharingEmail(signers)].sort(), ["s1", "s3"]);
+});
+
+test("signers who share an address cannot sign in the same step", () => {
+  assert.equal(
+    describeSharedEmailSameStep([
+      { email: "lee@example.com", name: "Sam Lee", step: 1 },
+      { email: "kim@example.com", name: "Kim Park", step: 1 },
+      { email: " LEE@example.com", name: "Alex Lee", step: 1 },
+    ]),
+    sharedEmailSameStepMessage("Sam Lee", "Alex Lee"),
+  );
+
+  // One after the other: each gets their own invitation in turn.
+  assert.equal(
+    describeSharedEmailSameStep([
+      { email: "lee@example.com", name: "Sam Lee", step: 1 },
+      { email: "kim@example.com", name: "Kim Park", step: 1 },
+      { email: "lee@example.com", name: "Alex Lee", step: 2 },
+    ]),
+    null,
+  );
 });

@@ -16,7 +16,10 @@ import {
   serializeCsv,
   validateBulkSendRows,
 } from "./bulk-send-csv.ts";
-import { duplicateSignerEmailMessage } from "./schemas/signer.ts";
+import {
+  duplicateSignerEmailMessage,
+  sharedEmailSameStepMessage,
+} from "./schemas/signer.ts";
 
 const oneRole = [{ name: "Signer 1" }];
 const twoRoles = [{ name: "Tenant" }, { name: "Landlord" }];
@@ -265,6 +268,51 @@ test("a missing name, a bad email, a duplicate row and the same person twice are
 
   assert.equal(samePerson[0]?.status, "skipped");
   assert.equal(samePerson[0]?.reason, duplicateSignerEmailMessage);
+});
+
+test("rows with the same shared inbox are told apart by who fills each role", () => {
+  // One inbox, two people, swapped between the roles: two envelopes.
+  const swapped = validateBulkSendRows(
+    parseBulkSendCsv(
+      [
+        "Tenant name,Tenant email,Landlord name,Landlord email",
+        "Sam Lee,lee@example.test,Alex Lee,lee@example.test",
+        "Alex Lee,lee@example.test,Sam Lee,lee@example.test",
+        "sam  lee,LEE@example.test,Alex Lee,lee@example.test",
+      ].join("\n"),
+      twoRoles,
+      "Lease",
+    ).rows,
+  );
+
+  assert.deepEqual(
+    swapped.map((row) => [row.status, row.reason]),
+    [
+      ["ok", null],
+      ["ok", null],
+      ["skipped", "This row is the same as row 1."],
+    ],
+  );
+});
+
+test("two who share an address cannot fill roles of the same step", () => {
+  const csv =
+    "Tenant name,Tenant email,Landlord name,Landlord email\nSam Lee,lee@example.test,Alex Lee,lee@example.test\nSam Lee,sam@example.test,Alex Lee,alex@example.test\n";
+  const rows = parseBulkSendCsv(csv, twoRoles, "Lease").rows;
+
+  // Both roles in step 1: they would be invited at the same time.
+  const sameStep = validateBulkSendRows(rows, [], [1, 1]);
+
+  assert.equal(sameStep[0]?.status, "skipped");
+  assert.equal(
+    sameStep[0]?.reason,
+    sharedEmailSameStepMessage("Sam Lee", "Alex Lee"),
+  );
+  assert.equal(sameStep[1]?.status, "ok");
+
+  // One after the other, or a template without steps: both sent.
+  assert.equal(validateBulkSendRows(rows, [], [1, 2])[0]?.status, "ok");
+  assert.equal(validateBulkSendRows(rows)[0]?.status, "ok");
 });
 
 test("a title that is too long is skipped, and a copy recipient's address cannot also sign", () => {

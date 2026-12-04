@@ -822,9 +822,15 @@ export async function bulkSendFromTemplate(
   const copyRecipientEmails = (parsedInput.copyRecipients ?? []).map(
     (recipient) => recipient.email,
   );
+  // The roles' steps, as a draft made from the template gets them (see
+  // templates.ts). One saved before steps existed has none.
+  const roleSteps = template.roles.every((role) => role.step !== undefined)
+    ? template.roles.map((role) => role.step!)
+    : [];
   const validatedRows = validateBulkSendRows(
     parsedCsv.rows,
     copyRecipientEmails,
+    roleSteps,
   );
   const rows = part11
     ? await applyPart11Problems(

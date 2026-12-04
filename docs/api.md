@@ -154,8 +154,10 @@ Things to know:
   app offers. On a Part 11 install, give each signer a `signatureMeaning`
   (`approval`, `review`, `responsibility` or `authorship`) before sending.
 - **Two signers may share an email address**, such as a couple with one
-  inbox, when their names differ. Each gets their own link, and the emails
-  they get name who each is for. Anyone who reads that inbox can open both
+  inbox, when their names differ. They sign one after the other: two
+  signers at one address in the same `step` are refused, so each
+  gets their own invitation in turn. Each gets their own link, and the
+  emails they get name who each is for. Anyone who reads that inbox can open both
   links, so give each a different `accessCode` to tell them apart. Match
   signers by `id` or `ref`, not by email. The same name at the same address
   is refused, and so is an address a copy recipient has. On a Part 11

@@ -54,11 +54,13 @@ import {
 import {
   correctSentSignerResponseSchema,
   correctSentSignerSchema,
+  describeSharedEmailSameStep,
   duplicateCopyRecipientEmailMessage,
   duplicateSignerEmailMessage,
   replaceSignersResponseSchema,
   replaceSignersSchema,
   sharedEmailAddresses,
+  sharedEmailSameStepMessage,
   signerIdentityKey,
   signerRecordSchema,
   signersSharingEmail,
@@ -146,6 +148,7 @@ import {
   normalizeSigningSteps,
   signingStepOf,
   SigningStepError,
+  type SteppedSigner,
 } from "./signing-steps.ts";
 import { escapeHtml } from "./utils/html.ts";
 import { hasEmbedOrigins, isEmbeddedEnvelope } from "./embedding.ts";
@@ -1685,6 +1688,24 @@ function getMissingSignatureSigner(
  * approvers, in words for the sender: someone has to sign, every signer
  * needs a Signature field, and an approver has no fields at all.
  */
+/** Signers (not copy recipients) with their step of the signing order. */
+function signersWithSteps(
+  signers: readonly (SteppedSigner & {
+    email: string;
+    name: string;
+    role?: string | null;
+  })[],
+): { email: string; name: string; step: number }[] {
+  return [...signers]
+    .filter((signer) => signer.role !== "cc")
+    .sort((left, right) => (left.signOrder ?? 0) - (right.signOrder ?? 0))
+    .map((signer) => ({
+      email: signer.email,
+      name: signer.name,
+      step: signingStepOf(signer),
+    }));
+}
+
 function describeSigningOrderProblem(
   signers: readonly PersistedSignerRecord[],
   fieldsBySigner: ReadonlyMap<string, readonly FieldRecord[]>,
@@ -2661,7 +2682,7 @@ export async function getReviewEnvelopeDataForUser(
   const sharedEmailProblem =
     part11Mode && sharedEmailAddresses(signers).size > 0
       ? PART11_SHARED_EMAIL_MESSAGE
-      : null;
+      : describeSharedEmailSameStep(signersWithSteps(signers));
   const disabledReason =
     signingOrderProblem ??
     choiceProblem ??
@@ -2897,6 +2918,17 @@ export async function sendDraftEnvelope(
   // signer signs with their own account, found by that address.
   if (part11 && sharedEmailAddresses(signers).size > 0) {
     throw new EnvelopeMutationError(PART11_SHARED_EMAIL_MESSAGE, 400);
+  }
+
+  // Signers who share an address sign one after the other, so each gets
+  // their own invitation in turn. Saving the signers checks this too; a
+  // draft copied or saved before the rule is caught here.
+  const sharedStepProblem = describeSharedEmailSameStep(
+    signersWithSteps(signers),
+  );
+
+  if (sharedStepProblem) {
+    throw new EnvelopeMutationError(sharedStepProblem, 400);
   }
 
   if (hasApprovers && signatureLevel !== "simple") {
@@ -3712,6 +3744,7 @@ export async function correctSentEnvelopeSigner(
       name: string;
       role: string;
       signOrder: number;
+      signingStep: number | null;
       signingTokenExpiresAt: number | null;
       signingTokenHash: string | null;
       status: SignerRecord["status"];
@@ -3730,6 +3763,7 @@ export async function correctSentEnvelopeSigner(
           name,
           role,
           sign_order AS "signOrder",
+          signing_step AS "signingStep",
           signing_token_expires_at AS "signingTokenExpiresAt",
           signing_token_hash AS "signingTokenHash",
           status,
@@ -3782,10 +3816,17 @@ export async function correctSentEnvelopeSigner(
       id: string;
       name: string;
       role: string;
+      signOrder: number;
+      signingStep: number | null;
     }>(
       tx,
       `
-        SELECT id, name, role
+        SELECT
+          id,
+          name,
+          role,
+          sign_order AS "signOrder",
+          signing_step AS "signingStep"
         FROM signers
         WHERE envelope_id = $1
           AND lower(email) = $2
@@ -3808,6 +3849,20 @@ export async function correctSentEnvelopeSigner(
       )
     ) {
       throw new EnvelopeMutationError(duplicateSignerEmailMessage, 400);
+    }
+
+    // Signers who share an address sign one after the other, so the new
+    // address cannot be one another signer of the same step has.
+    const sameStep = sameAddress.find(
+      (other) =>
+        other.role !== "cc" && signingStepOf(other) === signingStepOf(signer),
+    );
+
+    if (sameStep) {
+      throw new EnvelopeMutationError(
+        sharedEmailSameStepMessage(sameStep.name, nextName),
+        400,
+      );
     }
 
     const sharedAddress = sameAddress.length > 0;
@@ -4671,6 +4726,19 @@ export async function replaceDraftEnvelopeSigners(
     }
 
     throw error;
+  }
+
+  // Signers who share an address sign one after the other.
+  const sharedStepProblem = describeSharedEmailSameStep(
+    parsedInput.signers.map((signer, index) => ({
+      email: signer.email,
+      name: signer.name,
+      step: signingSteps[index]!,
+    })),
+  );
+
+  if (sharedStepProblem) {
+    throw new EnvelopeMutationError(sharedStepProblem, 400);
   }
 
   const existingSignerIds = new Set(existingSigners.map((signer) => signer.id));
