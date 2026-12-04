@@ -8,6 +8,13 @@ release says when it does.
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-04
+
+Two signers can share one email address, filled-in PDF forms keep their
+values in the signed copy, and the release SBOM lists every production
+package. Contributed by @ian-perservx, @untamed-jr and @andrewheberle. This
+release adds one database migration: see the end of this entry.
+
 ### Sending and signing
 
 - Two signers of one envelope can share an email address, such as a couple
@@ -39,6 +46,10 @@ release says when it does.
   those appearances and most values came out blank. They are now labelled
   as Form XObjects, and given a bounding box where they had none, just
   before flattening (PR #300 by @untamed-jr).
+- The SBOM attached to each release lists every package a production
+  install puts on disk. `npm sbom --omit=dev` left out a production package
+  whenever a development package also depended on it, so the v0.9.5 SBOM
+  lacked zod and pg's protocol and type parsers (PR #304 by @andrewheberle).
 
 ### Upgrading
 
@@ -51,6 +62,9 @@ This release adds one non-breaking migration:
 
 On Vercel the production build applies the migration. On other hosts, run
 `npm run db:migrate` as on every deploy. No new settings.
+
+Thank you to @ian-perservx, @untamed-jr and @andrewheberle for their pull
+requests.
 
 ## [0.9.6] - 2026-12-02
 
@@ -1170,6 +1184,7 @@ checked against the real services:
 
 SignuDoc is software, not legal advice. See the README's legal disclaimer.
 
+[0.9.7]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.7
 [0.9.6]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.6
 [0.9.5]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.5
 [0.9.4]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.4
