@@ -24,6 +24,16 @@ release says when it does.
   its `ref` by place in the list, not by email. Part 11 mode keeps one address
   per signer, as each signs with their own account.
 
+### Fixed
+
+- A filled-in PDF form keeps its values in the signed copy. Some programs
+  that fill PDF forms save each field's appearance without `/Subtype /Form`.
+  Viewers forgive that on a live form, so it looks right while it is
+  prepared and signed, but once the form is flattened PDF readers skip
+  those appearances and most values came out blank. They are now labelled
+  as Form XObjects, and given a bounding box where they had none, just
+  before flattening (PR #300 by @untamed-jr).
+
 ### Upgrading
 
 This release adds one non-breaking migration:
