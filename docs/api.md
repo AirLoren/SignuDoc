@@ -153,6 +153,15 @@ Things to know:
   `accessCode` and `requireEmailCode: true` add the same extra checks the web
   app offers. On a Part 11 install, give each signer a `signatureMeaning`
   (`approval`, `review`, `responsibility` or `authorship`) before sending.
+- **Two signers may share an email address**, such as a couple with one
+  inbox, when their names differ. They sign one after the other: two
+  signers at one address in the same `step` are refused, so each
+  gets their own invitation in turn. Each gets their own link, and the
+  emails they get name who each is for. Anyone who reads that inbox can open both
+  links, so give each a different `accessCode` to tell them apart. Match
+  signers by `id` or `ref`, not by email. The same name at the same address
+  is refused, and so is an address a copy recipient has. On a Part 11
+  install each signer needs their own address.
 - **Fields** are placed on a page by fractions of its width and height from
   its top left corner: `"x": 0.1, "y": 0.8` is 10% in from the left and 80%
   down. Types: `signature`, `initials`, `date`, `name` (filled in with the
