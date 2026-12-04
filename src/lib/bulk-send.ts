@@ -30,11 +30,13 @@ import {
   describePart11SignerProblem,
   describePart11TemplateProblem,
   findSignerAccounts,
+  PART11_SHARED_EMAIL_MESSAGE,
 } from "./part11.ts";
 import {
   bulkSendRequestSchema,
   type BulkSendRequest,
 } from "./schemas/bulk-send.ts";
+import { sharedEmailAddresses } from "./schemas/signer.ts";
 import { logRouteError } from "./security/logging.ts";
 import { DocumentImportError } from "./services/document-import.ts";
 import {
@@ -200,6 +202,13 @@ async function applyPart11Problems(
   return rows.map((row) => {
     if (row.status !== "ok") {
       return row;
+    }
+
+    // Sending refuses two Part 11 signers at one address, as each signs with
+    // the account found by it. Say so here, before anything is made: both
+    // names can still match that one account.
+    if (sharedEmailAddresses(row.signers).size > 0) {
+      return withReason(row, PART11_SHARED_EMAIL_MESSAGE);
     }
 
     for (const signer of row.signers) {
