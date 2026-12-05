@@ -7,6 +7,7 @@ import {
   findSignatures,
   PdfUpdateError,
   readTrailer,
+  reserveObjectNumbers,
   snapshot,
   type Snapshot,
   type Trailer,
@@ -73,6 +74,7 @@ export async function loadSourceDocument(
   // stamps and the seal change.
   const document = await PDFDocument.load(bytes, { updateMetadata: false });
 
+  reserveObjectNumbers(document, trailer);
   signedSources.set(document, {
     bytes,
     before: snapshot(document),

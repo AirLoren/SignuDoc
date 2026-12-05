@@ -21,7 +21,7 @@ import type { FieldRecord } from "../schemas/field.ts";
 import type { SignerRecord } from "../schemas/signer.ts";
 import { renderFinalizedEnvelopePdf } from "./pdf-finalize.ts";
 import { findSignatures, type PdfSignature } from "./pdf-incremental.ts";
-import { prepareRevisionZero } from "./pdf-revision.ts";
+import { appendRevision, prepareRevisionZero } from "./pdf-revision.ts";
 import {
   buildCadesSignature,
   createSelfSignedSealIdentity,
@@ -456,5 +456,96 @@ test("a signed source whose end cannot be read is still finished", async (t) => 
   assert.equal(warn.mock.callCount(), 1);
   assert.match(String(warn.mock.calls[0]!.arguments[0]), /will not stay valid/);
   // The seal is the file's last signature, and it holds.
+  assert.ok(signatureHolds(finished, findSignatures(finished).at(-1)!));
+});
+
+/** The object numbers a file's last update adds after `before` bytes. */
+function objectsAddedAfter(file: Uint8Array, before: number): number[] {
+  const text = Buffer.from(file.subarray(before)).toString("latin1");
+
+  return [...text.matchAll(/(?:^|\n)(\d+) 0 obj\b/g)].map((match) =>
+    Number(match[1]),
+  );
+}
+
+/** The /Size of the file's last trailer or cross-reference stream. */
+function sizeOf(file: Uint8Array): number {
+  const tail = Buffer.from(file).toString("latin1");
+
+  return Number([...tail.matchAll(/\/Size\s+(\d+)/g)].at(-1)![1]);
+}
+
+test("the update never reuses an object number the signed source already has", async () => {
+  // pdf-lib does not count cross-reference streams and object streams as
+  // objects. A new object that took one of their numbers is refused by
+  // strict readers (pyHanko: "XRef stream objects must not be clobbered").
+  const source = await makeStreamSignedSource();
+  const size = sizeOf(source);
+  const added = objectsAddedAfter(await finish(source), source.length);
+  const reused = added.filter((number) => number < size);
+
+  // Objects that already existed may be replaced; none may be a number the
+  // source used for something pdf-lib did not load.
+  const loaded = new Set(
+    (await PDFDocument.load(source)).context
+      .enumerateIndirectObjects()
+      .map(([ref]) => ref.objectNumber),
+  );
+
+  assert.deepEqual(
+    reused.filter((number) => !loaded.has(number)),
+    [],
+    `added ${added.join(", ")} to a source of /Size ${String(size)}`,
+  );
+});
+
+test("a signer's revision never reuses an object number the signed source already has", async () => {
+  const source = await makeStreamSignedSource();
+  const loaded = new Set(
+    (await PDFDocument.load(source)).context
+      .enumerateIndirectObjects()
+      .map(([ref]) => ref.objectNumber),
+  );
+  const { bytes } = await appendRevision(await prepareRevisionZero(source), {
+    signature: {
+      fieldName: "Signature 1 - Ada Example",
+      signingTime: new Date(),
+    },
+  });
+  const size = sizeOf(source);
+
+  assert.deepEqual(
+    objectsAddedAfter(bytes, source.length).filter(
+      (number) => number < size && !loaded.has(number),
+    ),
+    [],
+  );
+});
+
+test("a signer's field takes a free name when the source already has one by that name", async () => {
+  const source = await makeSignedSource();
+  const first = await appendRevision(await prepareRevisionZero(source), {
+    signature: { fieldName: "Signature1", signingTime: new Date() },
+  });
+  const names = (await PDFDocument.load(first.bytes))
+    .getForm()
+    .getFields()
+    .filter((field) => field instanceof PDFSignature)
+    .map((field) => field.getName());
+
+  assert.deepEqual(names.sort(), ["Signature1", "Signature1 (2)"]);
+});
+
+test("a signed source whose signature bytes are damaged is still finished", async () => {
+  // A /Contents slot whose DER length cannot be read (0x30 0xff) must not
+  // stop the envelope from finishing.
+  const source = Buffer.from(await makeSignedSource());
+  const signature = findSignatures(source)[0]!;
+  const slot = signature.byteRange[1] + 1;
+
+  source.write("30ff", slot, "latin1");
+
+  const finished = await finish(source);
+
   assert.ok(signatureHolds(finished, findSignatures(finished).at(-1)!));
 });

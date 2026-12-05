@@ -103,6 +103,22 @@ function dictionaryAt(text: string, start: number): string {
   throw new PdfUpdateError("The PDF trailer is not closed.");
 }
 
+/**
+ * pdf-lib does not count a file's cross-reference streams and object
+ * streams as objects, so a new object it registers can take one of their
+ * numbers, which strict readers refuse. Objects added for an update start
+ * at the file's /Size instead.
+ */
+export function reserveObjectNumbers(
+  document: PDFDocument,
+  trailer: Trailer,
+): void {
+  document.context.largestObjectNumber = Math.max(
+    document.context.largestObjectNumber,
+    trailer.size - 1,
+  );
+}
+
 export function readTrailer(bytes: Uint8Array): Trailer {
   // Only the end of the file is needed, and a trailer is short.
   const tailStart = Math.max(0, bytes.length - 4096);
@@ -509,9 +525,16 @@ function withoutPadding(slot: Buffer): Buffer {
 
   const first = slot[1]!;
   const lengthBytes = first < 0x80 ? 0 : first & 0x7f;
+
+  // A damaged slot (in a file someone else signed) can name a length that
+  // cannot be read. It is returned whole rather than stopping the caller.
+  if (lengthBytes > 4 || 2 + lengthBytes > slot.length) {
+    return slot;
+  }
+
   const length = lengthBytes === 0 ? first : slot.readUIntBE(2, lengthBytes);
 
-  return slot.subarray(0, 2 + lengthBytes + length);
+  return slot.subarray(0, Math.min(slot.length, 2 + lengthBytes + length));
 }
 
 /** Long enough for "/ByteRange [a b c d]" with any spacing a writer uses. */

@@ -1,9 +1,12 @@
 import {
+  PDFArray,
+  PDFDict,
   PDFDocument,
   PDFHexString,
   PDFName,
   PDFNumber,
   PDFRef,
+  PDFString,
   type PDFImage,
   type PDFPage,
 } from "pdf-lib";
@@ -24,6 +27,7 @@ import {
   digestOfRanges,
   prepareSignedUpdate,
   readTrailer,
+  reserveObjectNumbers,
   signaturePlaceholder,
   snapshot,
 } from "./pdf-incremental.ts";
@@ -91,6 +95,37 @@ export type RevisionEditContext = {
  * file and the parts of it the signature must cover; `fillSignature` puts the
  * CMS in. Without `signature` the file comes back complete.
  */
+/**
+ * `wanted`, or "wanted (2)", "wanted (3)" and so on when a field already
+ * has that name: a source that was signed before (a SignuDoc file uploaded
+ * again, say) can hold a field by the same name, and two may not share one.
+ */
+function freeFieldName(document: PDFDocument, wanted: string): string {
+  const fields = document.catalog
+    .lookupMaybe(PDFName.of("AcroForm"), PDFDict)
+    ?.lookupMaybe(PDFName.of("Fields"), PDFArray);
+  const taken = new Set<string>();
+
+  for (let index = 0; index < (fields?.size() ?? 0); index += 1) {
+    const name = fields!
+      .lookupMaybe(index, PDFDict)
+      ?.lookupMaybe(PDFName.of("T"), PDFString, PDFHexString)
+      ?.decodeText();
+
+    if (name !== undefined) {
+      taken.add(name);
+    }
+  }
+
+  let name = wanted;
+
+  for (let number = 2; taken.has(name); number += 1) {
+    name = `${wanted} (${String(number)})`;
+  }
+
+  return name;
+}
+
 export async function appendRevision(
   bytes: Uint8Array,
   {
@@ -106,6 +141,9 @@ export async function appendRevision(
 }> {
   const document = await PDFDocument.load(bytes, { updateMetadata: false });
   const trailer = readTrailer(bytes);
+
+  reserveObjectNumbers(document, trailer);
+
   const root = PDFRef.of(trailer.root.number, trailer.root.generation);
   const before = snapshot(document);
   // Its number is taken now; the dictionary itself is written by hand.
@@ -135,7 +173,7 @@ export async function appendRevision(
       P: placed.page.ref,
       Rect: placed.rect,
       Subtype: "Widget",
-      T: PDFHexString.fromText(signature.fieldName),
+      T: PDFHexString.fromText(freeFieldName(document, signature.fieldName)),
       Type: "Annot",
       V: signatureRef,
     });
