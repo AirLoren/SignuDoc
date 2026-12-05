@@ -7,10 +7,18 @@ import {
   SUBFILTER_ETSI_CADES_DETACHED,
 } from "@signpdf/utils";
 import forge from "node-forge";
-import type { PDFDocument } from "pdf-lib";
+import {
+  PDFArray,
+  PDFDict,
+  PDFHexString,
+  PDFName,
+  PDFString,
+  type PDFDocument,
+} from "pdf-lib";
 
 import { truncateToWholeCharacters } from "../text-truncate.ts";
 import { children, elementBytes, readTlv } from "./der.ts";
+import { saveDocument } from "./pdf-signed-source.ts";
 
 // A PAdES baseline (B-B, or B-T with a timestamp) seal on a finished PDF.
 //
@@ -404,6 +412,43 @@ export type PreparedSealPdf = {
 };
 
 /**
+ * The placeholder's field is always named "Signature1". A document someone
+ * signed before has a field by that name, and two may not share one, so
+ * the seal's takes the first of Signature1, Signature2 and so on that is
+ * free. The seal's field is the last in the form's list.
+ */
+function nameSealField(pdfDocument: PDFDocument): void {
+  const fields = pdfDocument.catalog
+    .lookupMaybe(PDFName.of("AcroForm"), PDFDict)
+    ?.lookupMaybe(PDFName.of("Fields"), PDFArray);
+
+  if (!fields || fields.size() < 2) {
+    return;
+  }
+
+  const name = (index: number) =>
+    fields
+      .lookupMaybe(index, PDFDict)
+      ?.lookupMaybe(PDFName.of("T"), PDFString, PDFHexString)
+      ?.decodeText();
+  const taken = new Set<string | undefined>();
+
+  for (let index = 0; index < fields.size() - 1; index += 1) {
+    taken.add(name(index));
+  }
+
+  let number = 1;
+
+  while (taken.has(`Signature${String(number)}`)) {
+    number += 1;
+  }
+
+  fields
+    .lookupMaybe(fields.size() - 1, PDFDict)
+    ?.set(PDFName.of("T"), PDFString.of(`Signature${String(number)}`));
+}
+
+/**
  * Adds the seal's placeholder to the document, saves it, and writes the
  * byte range the seal will cover into the saved file. Nothing may change
  * the document after this.
@@ -423,8 +468,9 @@ export async function prepareSealedPdf(
     signingTime: options.signingTime ?? new Date(),
     subFilter: SUBFILTER_ETSI_CADES_DETACHED,
   });
+  nameSealField(pdfDocument);
 
-  const saved = await pdfDocument.save({ useObjectStreams: false });
+  const saved = await saveDocument(pdfDocument);
   // Without its trailing newline, as @signpdf writes a sealed file: the
   // byte range must end exactly at the end of the file.
   const pdf = removeTrailingNewLine(bufferView(saved));

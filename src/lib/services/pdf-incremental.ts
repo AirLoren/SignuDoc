@@ -8,6 +8,7 @@ import {
   PDFNumber,
   PDFRawStream,
   PDFRef,
+  PDFStream,
   PDFString,
   decodePDFRawStream,
   type PDFObject,
@@ -21,8 +22,10 @@ import {
 //
 // This handles the files SignuDoc itself writes: a classic cross-reference
 // table (pdf-lib saved with object streams off), possibly followed by
-// earlier updates of the same kind. A file whose last section is a
-// cross-reference stream is refused.
+// earlier updates of the same kind. It also takes a file whose last section
+// is a cross-reference stream, which is how most programs save a PDF they
+// have signed: the update is a classic section that points back at it with
+// /Prev, and readers follow the chain.
 
 export class PdfUpdateError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
@@ -115,13 +118,15 @@ export function readTrailer(bytes: Uint8Array): Trailer {
   // the trailer, not the document.
   const text = bufferView(bytes).toString("latin1", startxref);
 
-  if (!text.startsWith("xref")) {
-    throw new PdfUpdateError(
-      "The PDF uses a cross-reference stream, which cannot be updated here.",
-    );
+  // A cross-reference stream is an object whose dictionary holds what a
+  // classic section's trailer does.
+  const isStream = !text.startsWith("xref") && /^\d+\s+\d+\s+obj\b/.test(text);
+
+  if (!isStream && !text.startsWith("xref")) {
+    throw new PdfUpdateError("The PDF has no cross-reference section.");
   }
 
-  const trailerAt = text.indexOf("trailer");
+  const trailerAt = isStream ? 0 : text.indexOf("trailer");
   const dictionaryStart = text.indexOf("<<", trailerAt);
 
   if (trailerAt === -1 || dictionaryStart === -1) {
@@ -385,6 +390,106 @@ export async function appendSignedUpdate(
     prepared.bytes,
     await sign(prepared.signedRanges),
   );
+}
+
+// --- What an edit changed ------------------------------------------------
+
+function serialize(object: PDFObject): Buffer {
+  const buffer = new Uint8Array(object.sizeInBytes());
+
+  object.copyBytesInto(buffer, 0);
+
+  return Buffer.from(buffer);
+}
+
+export type Snapshot = Map<string, { object: PDFObject; text: string | null }>;
+
+/** How every object looks before an edit, to find what the edit changed. */
+export function snapshot(document: PDFDocument): Snapshot {
+  const result: Snapshot = new Map();
+
+  for (const [ref, object] of document.context.enumerateIndirectObjects()) {
+    result.set(ref.tag, {
+      object,
+      // Streams are compared by identity: pdf-lib never edits one in place.
+      text:
+        object instanceof PDFStream
+          ? object.dict.toString()
+          : object.toString(),
+    });
+  }
+
+  return result;
+}
+
+/** The object numbers reachable from the catalog. */
+function reachable(document: PDFDocument, root: PDFRef): Set<string> {
+  const seen = new Set<string>();
+  const stack: PDFObject[] = [root];
+
+  while (stack.length > 0) {
+    const value = stack.pop()!;
+
+    if (value instanceof PDFRef) {
+      if (seen.has(value.tag)) {
+        continue;
+      }
+
+      seen.add(value.tag);
+
+      const target = document.context.lookup(value);
+
+      if (target) {
+        stack.push(target);
+      }
+    } else if (value instanceof PDFDict) {
+      for (const [, entry] of value.entries()) {
+        stack.push(entry);
+      }
+    } else if (value instanceof PDFArray) {
+      for (let index = 0; index < value.size(); index += 1) {
+        stack.push(value.get(index));
+      }
+    } else if (value instanceof PDFStream) {
+      stack.push(value.dict);
+    }
+  }
+
+  return seen;
+}
+
+/** The objects an edit added or changed that the document still uses. */
+export function changedObjects(
+  document: PDFDocument,
+  before: Snapshot,
+  root: PDFRef,
+): UpdatedObject[] {
+  const used = reachable(document, root);
+  const objects: UpdatedObject[] = [];
+
+  for (const [ref, object] of document.context.enumerateIndirectObjects()) {
+    if (!used.has(ref.tag)) {
+      continue;
+    }
+
+    const previous = before.get(ref.tag);
+    const changed =
+      !previous ||
+      previous.object !== object ||
+      previous.text !==
+        (object instanceof PDFStream
+          ? object.dict.toString()
+          : object.toString());
+
+    if (changed) {
+      objects.push({
+        body: serialize(object),
+        ref: { generation: ref.generationNumber, number: ref.objectNumber },
+      });
+    }
+  }
+
+  return objects;
 }
 
 // --- Reading what is already there ---------------------------------------

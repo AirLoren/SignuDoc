@@ -8,6 +8,20 @@ release says when it does.
 
 ## [Unreleased]
 
+### Fixed
+
+- A PDF that was digitally signed before it was uploaded (by a bank, or by
+  the other side's e-signing service) keeps that signature when its envelope
+  is finished. SignuDoc used to write the whole file again and flatten its
+  form, which broke the earlier signature and removed its field from the
+  document. The stamped values and SignuDoc's seal are now added after the
+  file's own bytes and its form is left as it is, so a PDF reader finds both
+  the earlier signature and the seal valid. Revision 0 of a document signed
+  with the signers' own certificates is the signed file as uploaded. The
+  seal's signature field takes a name no other field has (Signature2 where
+  Signature1 is taken). A signed file whose end cannot be read is finished
+  the old way, with a warning in the log.
+
 ## [0.9.7] - 2026-12-04
 
 Two signers can share one email address, filled-in PDF forms keep their

@@ -16,7 +16,6 @@ import { isCapturedMessageId } from "./captured-email.ts";
 import { canonicalJson } from "../utils/canonical-json.ts";
 import { normalizedRectToPdfRect } from "../utils/pdf-coords.ts";
 import { embedTextFaces, type TextFace } from "./pdf-fonts.ts";
-import { labelFieldAppearanceStreams } from "./pdf-form-appearances.ts";
 import {
   drawOnDisplayedPage,
   fieldOnDisplayedPage,
@@ -25,6 +24,10 @@ import {
   type StoredPageSize,
 } from "./pdf-page-geometry.ts";
 import { sha256Hex } from "./pdf-seal.ts";
+import {
+  flattenFormUnlessSigned,
+  loadSourceDocument,
+} from "./pdf-signed-source.ts";
 import { getBranding } from "../settings.ts";
 import {
   finishSignerSignedPdf,
@@ -2561,7 +2564,9 @@ export class SourceDocumentChangedError extends PdfFinalizeError {
 /**
  * The envelope's source PDF, parsed. Only the parsed document comes back:
  * pdf-lib copies what it reads, so the file's own bytes can be let go before
- * the document is stamped and sealed rather than held to the end.
+ * the document is stamped and sealed rather than held to the end. A source
+ * that carries a digital signature is the exception: its bytes are kept, as
+ * stamping and sealing add to them rather than write the file again.
  */
 async function loadSourcePdf(
   storageService: StorageService,
@@ -2576,7 +2581,7 @@ async function loadSourcePdf(
     throw new SourceDocumentChangedError();
   }
 
-  return PDFDocument.load(source.body);
+  return loadSourceDocument(source.body);
 }
 
 export async function renderFinalizedEnvelopePdf(
@@ -2742,12 +2747,7 @@ export async function renderFinalizedEnvelopePdf(
     }
   }
 
-  try {
-    labelFieldAppearanceStreams(pdfDocument);
-    pdfDocument.getForm().flatten();
-  } catch {
-    // Many source PDFs have no AcroForm. Stamping still produces the final locked view.
-  }
+  flattenFormUnlessSigned(pdfDocument);
 
   if (input.includeAuditTrail) {
     appendAuditTrailPages({
