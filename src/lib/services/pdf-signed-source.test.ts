@@ -14,12 +14,20 @@ import {
   SUBFILTER_ETSI_CADES_DETACHED,
 } from "@signpdf/utils";
 import forge from "node-forge";
-import { PDFDocument, PDFSignature, StandardFonts } from "pdf-lib";
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFSignature,
+  StandardFonts,
+} from "pdf-lib";
 
 import type { EnvelopeRecord } from "../schemas/envelope.ts";
 import type { FieldRecord } from "../schemas/field.ts";
 import type { SignerRecord } from "../schemas/signer.ts";
 import { renderFinalizedEnvelopePdf } from "./pdf-finalize.ts";
+import { carriesSignature } from "./pdf-signed-source.ts";
 import { findSignatures, type PdfSignature } from "./pdf-incremental.ts";
 import { appendRevision, prepareRevisionZero } from "./pdf-revision.ts";
 import {
@@ -91,7 +99,9 @@ async function makeSignedSource(): Promise<Uint8Array> {
  * The agreement signed the way most programs save a signed file: with
  * object streams, so that it ends in a cross-reference stream.
  */
-async function makeStreamSignedSource(): Promise<Uint8Array> {
+async function makeStreamSignedSource({
+  indirectFields = false,
+}: { indirectFields?: boolean } = {}): Promise<Uint8Array> {
   const pdf = await makeAgreement();
 
   pdflibAddPlaceholder({
@@ -105,6 +115,16 @@ async function makeStreamSignedSource(): Promise<Uint8Array> {
     signingTime: new Date(),
     subFilter: SUBFILTER_ETSI_CADES_DETACHED,
   });
+
+  if (indirectFields) {
+    // Some writers keep the form's field list as an object of its own.
+    const acroForm = pdf.catalog.lookup(PDFName.of("AcroForm"), PDFDict);
+
+    acroForm.set(
+      PDFName.of("Fields"),
+      pdf.context.register(acroForm.lookup(PDFName.of("Fields"), PDFArray)),
+    );
+  }
 
   const pdfBytes = removeTrailingNewLine(
     Buffer.from(await pdf.save({ useObjectStreams: true })),
@@ -548,4 +568,42 @@ test("a signed source whose signature bytes are damaged is still finished", asyn
   const finished = await finish(source);
 
   assert.ok(signatureHolds(finished, findSignatures(finished).at(-1)!));
+});
+
+test("the other side's signature field stays when the form keeps its field list as an object of its own", async () => {
+  const source = await makeStreamSignedSource({ indirectFields: true });
+  const finished = await finish(source);
+
+  assert.deepEqual(
+    (await PDFDocument.load(finished))
+      .getForm()
+      .getFields()
+      .filter((field) => field instanceof PDFSignature)
+      .map((field) => field.getName())
+      .sort(),
+    ["Signature1", "Signature2"],
+  );
+  assert.equal(
+    (await pdfsig(finished))?.match(/Signature is Valid\./g)?.length ?? 2,
+    2,
+  );
+});
+
+test("a file full of byte ranges that are not signatures is not taken for a signed one", () => {
+  const filler = Buffer.from("/ByteRange [0 1 2 3] ".repeat(50_000), "latin1");
+
+  assert.equal(carriesSignature(filler), false);
+});
+
+test("a damaged signature does not cost the seal its long-term validation data", async () => {
+  const { collectValidationData } = await import("./pdf-ltv.ts");
+  const data = await collectValidationData([Buffer.from("30ff00", "hex")], {
+    fetch: async () => {
+      throw new Error("no lookups expected");
+    },
+  });
+
+  assert.deepEqual(data.problems, [
+    "A signature in the file could not be read.",
+  ]);
 });

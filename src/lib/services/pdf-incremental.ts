@@ -540,6 +540,37 @@ function withoutPadding(slot: Buffer): Buffer {
 /** Long enough for "/ByteRange [a b c d]" with any spacing a writer uses. */
 const BYTE_RANGE_WINDOW = 160;
 
+/**
+ * Whether the file holds at least one signature or document timestamp: a
+ * /ByteRange whose second range starts at a hex string's opening "<" and
+ * whose third ends just after its ">". Stops at the first, and decodes
+ * nothing, so an upload full of fake byte ranges costs one pass.
+ */
+export function hasSignature(bytes: Uint8Array): boolean {
+  const pdf = bufferView(bytes);
+  const pattern = /^\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/;
+
+  for (
+    let at = pdf.indexOf("/ByteRange", 0, "latin1");
+    at !== -1;
+    at = pdf.indexOf("/ByteRange", at + 1, "latin1")
+  ) {
+    const match = pattern.exec(
+      pdf.toString("latin1", at, at + BYTE_RANGE_WINDOW),
+    );
+
+    if (
+      match &&
+      pdf[Number(match[2])] === 0x3c &&
+      pdf[Number(match[3]) - 1] === 0x3e
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /** Every signature and document timestamp in the file, oldest first. */
 export function findSignatures(bytes: Uint8Array): PdfSignature[] {
   const pdf = bufferView(bytes);

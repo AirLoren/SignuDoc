@@ -4,7 +4,7 @@ import { labelFieldAppearanceStreams } from "./pdf-form-appearances.ts";
 import {
   appendIncrementalUpdate,
   changedObjects,
-  findSignatures,
+  hasSignature,
   PdfUpdateError,
   readTrailer,
   reserveObjectNumbers,
@@ -36,7 +36,7 @@ const signedSources = new WeakMap<PDFDocument, Origin>();
 
 /** Whether the file carries a digital signature or a document timestamp. */
 export function carriesSignature(bytes: Uint8Array): boolean {
-  return findSignatures(bytes).length > 0;
+  return hasSignature(bytes);
 }
 
 /**

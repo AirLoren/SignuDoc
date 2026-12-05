@@ -12,6 +12,7 @@ import {
   PDFDict,
   PDFHexString,
   PDFName,
+  PDFNumber,
   PDFString,
   type PDFDocument,
 } from "pdf-lib";
@@ -412,6 +413,35 @@ export type PreparedSealPdf = {
 };
 
 /**
+ * The placeholder helper reads the form's /Fields and /SigFlags without
+ * resolving a reference: an indirect /Fields is replaced by an empty list,
+ * dropping every field the document had (a signature made before upload
+ * among them). Both are made direct first.
+ */
+function resolveFormEntries(pdfDocument: PDFDocument): void {
+  const acroForm = pdfDocument.catalog.lookupMaybe(
+    PDFName.of("AcroForm"),
+    PDFDict,
+  );
+
+  if (!acroForm) {
+    return;
+  }
+
+  const fields = acroForm.lookupMaybe(PDFName.of("Fields"), PDFArray);
+
+  if (fields && acroForm.get(PDFName.of("Fields")) !== fields) {
+    acroForm.set(PDFName.of("Fields"), fields.clone());
+  }
+
+  const flags = acroForm.lookupMaybe(PDFName.of("SigFlags"), PDFNumber);
+
+  if (flags && acroForm.get(PDFName.of("SigFlags")) !== flags) {
+    acroForm.set(PDFName.of("SigFlags"), PDFNumber.of(flags.asNumber()));
+  }
+}
+
+/**
  * The placeholder's field is always named "Signature1". A document someone
  * signed before has a field by that name, and two may not share one, so
  * the seal's takes the first of Signature1, Signature2 and so on that is
@@ -457,6 +487,7 @@ export async function prepareSealedPdf(
   pdfDocument: PDFDocument,
   options: SealOptions,
 ): Promise<PreparedSealPdf> {
+  resolveFormEntries(pdfDocument);
   pdflibAddPlaceholder({
     appName: "SignuDoc",
     contactInfo: options.contactInfo ?? "",
