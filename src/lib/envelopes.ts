@@ -150,6 +150,7 @@ import {
   SigningStepError,
   type SteppedSigner,
 } from "./signing-steps.ts";
+import { findSignNowSigner } from "./sign-now.ts";
 import { escapeHtml } from "./utils/html.ts";
 import { hasEmbedOrigins, isEmbeddedEnvelope } from "./embedding.ts";
 import { releaseSentWebhook } from "./webhooks/outbox.ts";
@@ -187,6 +188,13 @@ type SendDraftEnvelopeInput = {
    */
   signatureLevel?: "advanced" | "qualified" | "simple";
   ipAddress?: string | null;
+  /**
+   * Hand back the sender's own signing link when they are a signer who can
+   * sign straight away (see findSignNowSigner), so they can sign in this
+   * browser instead of waiting for their invitation. Only for a sender
+   * signed in with that address; never for an API send.
+   */
+  offerSignNow?: boolean;
   senderEmail: string;
   senderName: string;
   userAgent?: string | null;
@@ -3514,6 +3522,15 @@ export async function sendDraftEnvelope(
     );
   });
 
+  // The sender's invitation went out like everyone else's: this is the
+  // same link, so signing through it is signing through the email, with the
+  // same checks and the same audit trail, and the emailed link shows the
+  // document as signed afterwards.
+  const signNowSigner = input.offerSignNow
+    ? findSignNowSigner(signers, input.senderEmail)
+    : null;
+  const signNowLink = signNowSigner ? issuedLinks.get(signNowSigner.id) : null;
+
   return sendEnvelopeResponseSchema.parse({
     envelopeId,
     expiresAt,
@@ -3525,6 +3542,14 @@ export async function sendDraftEnvelope(
     ),
     redirectPath: `/envelopes/${envelopeId}`,
     sentAt,
+    ...(signNowSigner && signNowLink
+      ? {
+          // Their invitation can fail while someone else's went out: then
+          // the sender is not told to look for an email that never came.
+          signNowEmailed: invitationMessageIds.has(signNowSigner.id),
+          signNowPath: `/sign/${signNowLink.token}`,
+        }
+      : {}),
   });
 }
 
